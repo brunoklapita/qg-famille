@@ -57,6 +57,15 @@ function readDoc(string $doc): array {
 $cfg = config();
 if ($cfg === null) out(503, ['error' => 'not_configured', 'message' => "Ouvre setup.php pour choisir les codes."]);
 
+/* --- Tâche planifiée (CRON OVH ou service externe) : rappels + sauvegarde sans que personne ne se connecte --- */
+$action = $_GET['action'] ?? '';
+if ($action === 'cron') {
+    $okKey = isset($_GET['key']) && !empty($cfg['cron_key']) && hash_equals((string)$cfg['cron_key'], (string)$_GET['key']);
+    if (PHP_SAPI !== 'cli' && !$okKey) out(403, ['error' => 'forbidden']);
+    try { runDaily($cfg, true); } catch (Throwable $e) { out(500, ['error' => 'cron']); }
+    out(200, ['ok' => true, 'at' => date('c')]);
+}
+
 /* --- Session --- */
 $sessDir = DATA_DIR . '/sessions';
 if (!is_dir($sessDir)) @mkdir($sessDir, 0700, true);
@@ -264,7 +273,12 @@ function buildMailHtml(string $kicker, string $title, string $inner, string $url
         . '<tr><td style="padding:12px 22px;background:#f4f8fa;color:#7a8791;font-size:12px;text-align:center">Message automatique · ' . h(date('d/m/Y à H:i')) . '</td></tr>'
         . '</table></td></tr></table></body></html>';
 }
-function siteUrl(): string { return 'https://' . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/'; }
+function siteUrl(): string {
+    $h = preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '');
+    if ($h !== '') return 'https://' . $h . '/';
+    $c = config() ?: [];
+    return (string)($c['site_url'] ?? '');
+}
 
 /* --- Sauvegarde : tous les documents (jamais config.json : codes et mot de passe SMTP) --- */
 function backupBundle(): array {
@@ -297,13 +311,13 @@ function nextBirthday(array $x, DateTimeImmutable $today): ?array {
 }
 
 /* --- Tâches de fond : rappels d'anniversaire + sauvegarde hebdo (déclenchées par l'usage, 1x/heure max) --- */
-function runDaily(array $cfg): void {
+function runDaily(array $cfg, bool $force = false): void {
     $f = DATA_DIR . '/daily.json';
     $fh = @fopen($f, 'c+'); if (!$fh) return;
     if (!flock($fh, LOCK_EX | LOCK_NB)) { fclose($fh); return; }
     $st = json_decode((string)stream_get_contents($fh), true); if (!is_array($st)) $st = [];
     $now = time();
-    if ($now - (int)($st['checked'] ?? 0) < 3600) { flock($fh, LOCK_UN); fclose($fh); return; }
+    if (!$force && $now - (int)($st['checked'] ?? 0) < 3600) { flock($fh, LOCK_UN); fclose($fh); return; }
     $st['checked'] = $now;
     $dests = notifyList($cfg);
     if ($dests) {
@@ -315,9 +329,11 @@ function runDaily(array $cfg): void {
             $nb = nextBirthday($x, $today);
             if (!$nb || $nb['days'] > 7) continue;
             $key = $x['id'] . ':' . $nb['date']->format('Y-m-d');
-            if (isset($st['sent'][$key])) continue;
-            $st['sent'][$key] = $now;
-            $due[] = [$x, $nb];
+            $key0 = $key . ':j0';
+            $send = false;
+            if (!isset($st['sent'][$key])) { $st['sent'][$key] = $now; $send = true; }
+            if ($nb['days'] === 0 && !isset($st['sent'][$key0])) { $st['sent'][$key0] = $now; $send = true; }
+            if ($send) $due[] = [$x, $nb];
         }
         foreach (($st['sent'] ?? []) as $k => $t) if ($now - (int)$t > 40 * 86400) unset($st['sent'][$k]);
         if ($due) {
@@ -415,7 +431,15 @@ if ($action === 'notify') {
         $s = $cfg['smtp'] ?? [];
         return ['email' => implode(', ', notifyList($cfg)), 'smtp' => ['host' => $s['host'] ?? '', 'port' => (int)($s['port'] ?? 587), 'secure' => $s['secure'] ?? 'tls', 'user' => $s['user'] ?? '', 'from' => $s['from'] ?? '', 'has_pass' => !empty($s['pass'])]];
     };
-    if ($method === 'GET') out(200, $view());
+    if ($method === 'GET') {
+        $changed = false;
+        if (empty($cfg['cron_key'])) { $cfg['cron_key'] = bin2hex(random_bytes(16)); $changed = true; }
+        $site = siteUrl();
+        if ($site !== '' && ($cfg['site_url'] ?? '') !== $site) { $cfg['site_url'] = $site; $changed = true; }
+        if ($changed) saveConfig($cfg);
+        $v = $view(); $v['cron_url'] = $site . 'api.php?action=cron&key=' . $cfg['cron_key'];
+        out(200, $v);
+    }
     $b = json_decode((string)file_get_contents('php://input'), true);
     if (!is_array($b)) out(400, ['error' => 'bad_body']);
     $mails = array_values(array_unique(array_filter(preg_split('/[\s,;]+/', (string)($b['email'] ?? '')))));

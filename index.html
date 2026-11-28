@@ -439,7 +439,11 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
         <label class="full inline"><input type="checkbox" id="aNoYear"> <span>Je ne connais pas l'année (pas d'âge affiché)</span></label>
         <button class="btn full" type="submit">Ajouter</button>
       </form>
-      <div class="muted small" style="margin-top:8px">Tu reçois un e-mail 7 jours avant chaque anniversaire (si les alertes e-mail sont activées).</div>
+      <div class="muted small" style="margin-top:8px">Tu reçois un e-mail 7 jours avant, puis le jour J (si les alertes e-mail sont activées).</div>
+      <details style="margin-top:8px"><summary class="small">⏰ Recevoir les rappels même si personne n'ouvre le QG</summary>
+        <div class="muted small" style="margin:6px 0">Sans réglage, le rappel part à la première ouverture du QG. Pour qu'il parte tout seul chaque matin, crée une <b>tâche planifiée (CRON)</b> chez OVH : Hébergements → ton hébergement → <b>Tâches planifiées</b> → commande <code>cron.php</code> (à la racine du dossier du QG), tous les jours à 8h.<br>Ou, avec un service de cron externe, appelle cette adresse chaque jour (garde-la secrète) :</div>
+        <input type="text" id="cronUrl" readonly style="width:100%;font-size:12px" onclick="this.select()">
+      </details>
     </div>
     <div class="card"><h2>🎈 À souhaiter</h2><div id="annivList"></div></div>
   </section>
@@ -1137,8 +1141,8 @@ function renderAnniv(){
   $("#tileAnniv").textContent=nx?`${nx.x.name} · ${nx.n.days===0?"aujourd'hui":"J-"+nx.n.days}`:"à remplir";
   const card=document.getElementById("homeAnniv");
   const soon=list.filter(o=>o.n.days<=30).slice(0,3);
-  const html=soon.length?`<div class="card" id="homeAnniv"><h2>🎂 Anniversaires</h2>${soon.map(({x,n})=>`<div style="font-weight:800">${esc(x.name)}${n.age!==null?` <span class="muted small">${n.age} ans</span>`:""}</div><div class="muted small" style="margin-bottom:6px">${bdayWhen(n)}</div>`).join("")}<div class="row" style="margin-top:6px"><button class="btn tiny ghost" data-go="anniv">Voir la liste</button></div></div>`:"";
-  if(card)card.remove();if(html)$("#homeExtra").insertAdjacentHTML("beforeend",html)}
+  const html=soon.length?`<div class="card" id="homeAnniv" style="${soon[0].n.days===0?"border:2px solid var(--sun,#f2a33a)":""}"><h2>🎂 Anniversaires</h2>${soon.map(({x,n})=>`<div style="font-weight:800">${esc(x.name)}${n.age!==null?` <span class="muted small">${n.age} ans</span>`:""}</div><div class="muted small" style="margin-bottom:6px">${bdayWhen(n)}</div>`).join("")}<div class="row" style="margin-top:6px"><button class="btn tiny ghost" data-go="anniv">Voir la liste</button></div></div>`:"";
+  if(card)card.remove();if(html)$("#v-home").insertAdjacentHTML("afterbegin",html)}
 const baseRender3=render;render=function(){baseRender3();renderAnniv()};
 $("#addAnniv").onsubmit=e=>{e.preventDefault();
   state.anniv.items.push({id:uid(),name:$("#aName").value.trim().slice(0,60),date:$("#aDate").value,noyear:$("#aNoYear").checked});
@@ -1169,7 +1173,7 @@ if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.ser
 
 /* ===== Alertes e-mail (parents) ===== */
 function fillNotify(j){
-  $("#notifyEmail").value=j.email||"";const m=j.smtp||{};
+  $("#notifyEmail").value=j.email||"";const m=j.smtp||{};if(j.cron_url&&$("#cronUrl"))$("#cronUrl").value=j.cron_url;
   $("#smHost").value=m.host||"";$("#smPort").value=m.host?m.port:"";$("#smSec").value=m.secure||"tls";
   $("#smUser").value=m.user||"";$("#smFrom").value=m.from||"";$("#smPass").value="";
   $("#smPass").placeholder=m.has_pass?"•••••• (inchangé si vide)":"";
