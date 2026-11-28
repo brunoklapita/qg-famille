@@ -5,7 +5,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1d6f84">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -283,6 +283,7 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
       <button class="tile" data-go="maison"><span class="ic">🏠</span><b>Carnet de la maison</b><span id="tileMaison" class="muted small"></span></button>
       <button class="tile" data-go="sorties"><span class="ic">🗺️</span><b>Sorties en famille</b><span id="tileSorties" class="muted small"></span></button>
       <button class="tile" data-go="voeux"><span class="ic">🎅</span><b>Liste au Père Noël</b><span id="tileVoeux" class="muted small"></span></button>
+      <button class="tile" data-go="anniv"><span class="ic">🎂</span><b>Anniversaires</b><span id="tileAnniv" class="muted small"></span></button>
     </div>
     <div class="card parent-only" style="margin-top:14px">
       <h2>🔑 Codes des enfants</h2>
@@ -293,6 +294,22 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
         <label>Nouveau code (6 min.)<input type="password" id="kCode" minlength="6" required autocomplete="new-password"></label>
         <button class="btn full" type="submit">Enregistrer le code</button>
       </form>
+    </div>
+    <div class="card" id="installCard" style="margin-top:14px">
+      <h2>📲 Sur l'écran d'accueil</h2>
+      <div class="muted small" id="installTxt">Installe le QG comme une vraie appli : une icône, plein écran, et il s'ouvre même sans réseau (en lecture).</div>
+      <button class="btn full" id="installBtn" style="margin-top:10px;display:none">📲 Installer le QG</button>
+    </div>
+    <div class="card parent-only" style="margin-top:14px">
+      <h2>💾 Sauvegarde</h2>
+      <div class="muted small">Une sauvegarde est envoyée chaque semaine par e-mail aux adresses d'alerte. Elle ne contient ni les codes ni le mot de passe SMTP.</div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+        <button class="btn tiny" id="bkMail">📨 M'en envoyer une maintenant</button>
+        <a class="btn tiny ghost" id="bkDl" href="api.php?action=backup" download>⬇️ Télécharger</a>
+        <button class="btn tiny ghost" id="bkRestore">♻️ Restaurer…</button>
+        <input type="file" id="bkFile" accept="application/json,.json" style="display:none">
+      </div>
+      <div class="muted small" id="bkInfo" style="margin-top:6px"></div>
     </div>
     <div class="card parent-only" style="margin-top:14px">
       <h2>📧 Alertes e-mail</h2>
@@ -409,6 +426,22 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
       </form>
     </div>
     <div id="wishList"></div>
+  </section>
+
+  <!-- ANNIVERSAIRES -->
+  <section class="view" id="v-anniv">
+    <button class="back" data-go="plus">← Retour</button>
+    <div class="card parent-only">
+      <h2>🎂 Ajouter un anniversaire</h2>
+      <form class="form" id="addAnniv">
+        <label class="full">Prénom / nom<input type="text" id="aName" placeholder="Mamie, Théo, Tonton Éric…" required maxlength="60"></label>
+        <label>Date de naissance<input type="date" id="aDate" required></label>
+        <label class="full inline"><input type="checkbox" id="aNoYear"> <span>Je ne connais pas l'année (pas d'âge affiché)</span></label>
+        <button class="btn full" type="submit">Ajouter</button>
+      </form>
+      <div class="muted small" style="margin-top:8px">Tu reçois un e-mail 7 jours avant chaque anniversaire (si les alertes e-mail sont activées).</div>
+    </div>
+    <div class="card"><h2>🎈 À souhaiter</h2><div id="annivList"></div></div>
   </section>
 
   <!-- SORTIES -->
@@ -622,7 +655,7 @@ async function save(name){
   if(writing[name]){pending[name]=true;return}
   writing[name]=true;
   try{await db.doc("state/"+name).set(JSON.parse(JSON.stringify(state[name])))}
-  catch(e){setPill("⚠️ Pas sauvegardé","warn")}
+  catch(e){setPill("⚠️ Pas sauvegardé","warn");if(OFFLINE||!navigator.onLine)toast("📴 Hors ligne : modification non enregistrée")}
   writing[name]=false;
   if(pending[name]){pending[name]=false;save(name)}
 }
@@ -632,7 +665,15 @@ function setPill(t,cls){const p=$("#syncPill");const ok=t.startsWith("✅");p.te
 let ROLE=null,KID=null;const VERS={},SUBS={};
 async function api(url,opts={}){const r=await fetch(url,{credentials:"same-origin",...opts,headers:{"X-QG":"1",...(opts.body?{"Content-Type":"application/json"}:{}),...(opts.headers||{})}});
   let j=null;try{j=await r.json()}catch(e){}return {status:r.status,j}}
-async function pull(name,force){const {status,j}=await api("api.php?doc="+name);
+let OFFLINE=false;
+const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+async function pull(name,force){let r;
+  try{r=await api("api.php?doc="+name)}
+  catch(e){const c=lsGet("qg:"+name);if(!OFFLINE){OFFLINE=true;setPill("📴 Hors ligne : lecture seule","warn")}
+    if(c&&force)return {data:()=>c.data,_skip:false};return {data:()=>null,_skip:true}}
+  const {status,j}=r;
+  if(OFFLINE&&status===200){OFFLINE=false;setPill("✅ Synchronisé")}
+  if(status===200)lsSet("qg:"+name,j);
   if(status===401){showLogin();throw new Error("login")}
   if(status===403){VERS[name]=0;return {data:()=>null,_skip:!force}}
   if(status!==200)throw new Error(status);
@@ -652,11 +693,13 @@ async function boot(){
   render();
   const {status,j}=await api("api.php?action=me").catch(()=>({status:0}));
   if(status===503){showLogin("Le QG n'est pas encore installé : ouvre setup.php.");return}
-  if(status!==200){showLogin();return}
+  if(status===0){const me=lsGet("qg:me");if(me&&me.role){OFFLINE=true;start(me.role,me.kid);setTimeout(()=>setPill("📴 Hors ligne : lecture seule","warn"),400);return}}
+  if(status!==200||!j.role){showLogin();return}
+  lsSet("qg:me",{role:j.role,kid:j.kid||null});
   start(j.role,j.kid);
 }
 function start(role,kid){
-  ROLE=role;KID=kid||null;document.body.classList.remove("locked");document.body.classList.toggle("kid",role==="enfant");
+  ROLE=role;KID=kid||null;if(!OFFLINE)lsSet("qg:me",{role,kid:KID});document.body.classList.remove("locked");document.body.classList.toggle("kid",role==="enfant");
   db=apiDb;sample=null;
   let loaded=0;
   DOCS.forEach(name=>{
@@ -702,7 +745,7 @@ $("#updGo").onclick=async()=>{
   if(status===200){toast("✅ Mise à jour installée ("+j.files+" fichiers), redémarrage…");setTimeout(()=>location.reload(),1500)}
   else{$("#updGo").disabled=false;$("#updGo").textContent="⬆️ Réessayer";toast("❌ "+((j&&j.message)||"Mise à jour impossible"))}
 };
-$("#logoutBtn").onclick=async()=>{await api("api.php?action=logout",{method:"POST"}).catch(()=>{});location.reload()};
+$("#logoutBtn").onclick=async()=>{await api("api.php?action=logout",{method:"POST"}).catch(()=>{});try{Object.keys(localStorage).filter(k=>k.startsWith("qg:")).forEach(k=>localStorage.removeItem(k))}catch(e){}location.reload()};
 function generateWeekSilently(){
   const sem=weekPool(),we=shuffle(seasonPool("weekend"));const slots={};let i=0,j=0;
   allSlots().forEach(k=>{slots[k]=slotType(k)==="semaine"?sem[i++].id:we[j++].id});
@@ -886,9 +929,9 @@ function editEvent(id){const e=state.agenda.events.find(x=>x.id===id);if(!e)retu
 document.addEventListener("click",e=>{const b=e.target.closest("[data-editev]");if(b)editEvent(b.dataset.editev)});
 
 /* ================= MODULES : NOËL, STOCK, MAISON, SORTIES ================= */
-Object.assign(state,{noel:{budget:0,gifts:[]},stock:{items:[]},maison:{tasks:[],contacts:[]},sorties:{items:[]}});
-DOCS.push("noel","stock","maison","sorties","voeux");
-const SUBVIEWS=["noel","stock","maison","sorties","voeux"];
+Object.assign(state,{noel:{budget:0,gifts:[]},stock:{items:[]},maison:{tasks:[],contacts:[]},sorties:{items:[]},anniv:{items:[]}});
+DOCS.push("noel","stock","maison","sorties","voeux","anniv");
+const SUBVIEWS=["noel","stock","maison","sorties","voeux","anniv"];
 let outFilter="todo";
 
 function norm(s){return String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/s\b/g,"").trim()}
@@ -1076,6 +1119,53 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-kdel
   if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Sûr ?";setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent="✕"}},3000);return}
   const {status,j}=await api("api.php?action=kids",{method:"POST",body:JSON.stringify({op:"delete",name:b.dataset.kdel})}).catch(()=>({status:0}));
   if(status===200){renderKids(j);toast("Code supprimé")}});
+
+/* ===== Anniversaires ===== */
+function nextBday(x){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(x.date||"");if(!m)return null;
+  const y=+m[1],mo=+m[2]-1,da=+m[3],t=new Date();t.setHours(0,0,0,0);
+  for(let yr=t.getFullYear();yr<=t.getFullYear()+1;yr++){
+    const d=(mo===1&&da===29&&new Date(yr,1,29).getMonth()!==1)?new Date(yr,1,28):new Date(yr,mo,da);
+    if(d>=t)return{d,days:Math.round((d-t)/86400000),age:x.noyear?null:yr-y}}
+  return null}
+function bdayWhen(n){return n.days===0?"🎉 Aujourd'hui !":n.days===1?"demain":"dans "+n.days+" jours"}
+function renderAnniv(){
+  const list=(state.anniv.items||[]).map(x=>({x,n:nextBday(x)})).filter(o=>o.n).sort((a,b)=>a.n.days-b.n.days);
+  $("#annivList").innerHTML=list.length?list.map(({x,n})=>`<div class="ev"><span class="dot ${n.days<=7?"warn":""}"></span><div class="what"><div style="font-weight:800">🎂 ${esc(x.name)}${n.age!==null?` <span class="muted small">${n.age} ans</span>`:""}</div><div class="who">${n.d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})} · ${bdayWhen(n)}</div></div>
+    <button class="del" data-act="adel" data-id="${esc(x.id)}" title="Supprimer">✕</button></div>`).join(""):'<div class="empty">Aucun anniversaire noté. Ajoute Mamie avant qu\'elle ne te le reproche. 😄</div>';
+  const nx=list[0];
+  $("#tileAnniv").textContent=nx?`${nx.x.name} · ${nx.n.days===0?"aujourd'hui":"J-"+nx.n.days}`:"à remplir";
+  const card=document.getElementById("homeAnniv");
+  const soon=list.filter(o=>o.n.days<=30).slice(0,3);
+  const html=soon.length?`<div class="card" id="homeAnniv"><h2>🎂 Anniversaires</h2>${soon.map(({x,n})=>`<div style="font-weight:800">${esc(x.name)}${n.age!==null?` <span class="muted small">${n.age} ans</span>`:""}</div><div class="muted small" style="margin-bottom:6px">${bdayWhen(n)}</div>`).join("")}<div class="row" style="margin-top:6px"><button class="btn tiny ghost" data-go="anniv">Voir la liste</button></div></div>`:"";
+  if(card)card.remove();if(html)$("#homeExtra").insertAdjacentHTML("beforeend",html)}
+const baseRender3=render;render=function(){baseRender3();renderAnniv()};
+$("#addAnniv").onsubmit=e=>{e.preventDefault();
+  state.anniv.items.push({id:uid(),name:$("#aName").value.trim().slice(0,60),date:$("#aDate").value,noyear:$("#aNoYear").checked});
+  $("#aName").value="";$("#aDate").value="";$("#aNoYear").checked=false;save("anniv");render();toast("🎂 Anniversaire ajouté !")};
+document.addEventListener("click",e=>{const t=e.target.closest("[data-act=adel]");if(!t)return;
+  const _b=snap("anniv");state.anniv.items=state.anniv.items.filter(x=>x.id!==t.dataset.id);save("anniv");render();undoToast("Anniversaire supprimé","anniv",_b)});
+
+/* ===== Sauvegarde (parents) ===== */
+$("#bkMail").onclick=async()=>{const b=$("#bkMail");b.disabled=true;$("#bkInfo").textContent="Envoi…";
+  const {status,j}=await api("api.php?action=backup",{method:"POST",body:"{}"}).catch(()=>({status:0,j:null}));b.disabled=false;
+  $("#bkInfo").textContent=status===200?"✅ Sauvegarde envoyée par e-mail (vérifie aussi les spams).":"⚠️ "+((j&&j.message)||"Envoi impossible");};
+$("#bkRestore").onclick=()=>$("#bkFile").click();
+$("#bkFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  if(!confirm("Restaurer cette sauvegarde ? Les données actuelles seront REMPLACÉES."))return;
+  let txt;try{txt=await f.text();JSON.parse(txt)}catch(err){$("#bkInfo").textContent="⚠️ Fichier illisible.";return}
+  const {status,j}=await api("api.php?action=restore",{method:"POST",body:txt}).catch(()=>({status:0,j:null}));
+  if(status===200){toast("♻️ Sauvegarde restaurée");setTimeout(()=>location.reload(),900)}else $("#bkInfo").textContent="⚠️ "+((j&&j.message)||"Restauration impossible");};
+
+/* ===== Installation (PWA) ===== */
+let deferredInstall=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("#installBtn").style.display=""});
+$("#installBtn").onclick=async()=>{if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice.catch(()=>{});deferredInstall=null;$("#installBtn").style.display="none"};
+window.addEventListener("appinstalled",()=>{$("#installCard").style.display="none"});
+if(window.matchMedia("(display-mode: standalone)").matches||navigator.standalone)$("#installCard").style.display="none";
+else if(/iphone|ipad|ipod/i.test(navigator.userAgent))$("#installTxt").textContent="Sur iPhone : touche le bouton Partager (le carré avec la flèche), puis « Sur l'écran d'accueil ». Le QG s'ouvre alors en plein écran, et en lecture même sans réseau.";
+else $("#installTxt").textContent="Installe le QG comme une vraie appli : une icône, plein écran, et il s'ouvre même sans réseau (en lecture). Si le bouton n'apparaît pas : menu ⋮ du navigateur → « Installer l'application ».";
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 
 /* ===== Alertes e-mail (parents) ===== */
 function fillNotify(j){

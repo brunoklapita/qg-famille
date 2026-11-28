@@ -4,12 +4,13 @@
  * Rôles : "parent" (tout) et "enfant" (lecture limitée, écriture courses/agenda/sorties).
  */
 declare(strict_types=1);
+date_default_timezone_set('Europe/Paris');
 ini_set('display_errors', '0');
 header_remove('X-Powered-By');
 
 const DATA_DIR  = __DIR__ . '/data';
-const DOCS      = ['menu', 'courses', 'agenda', 'noel', 'stock', 'maison', 'sorties', 'voeux'];
-const KID_READ  = ['menu', 'courses', 'agenda', 'stock', 'maison', 'sorties', 'voeux']; // pas "noel"
+const DOCS      = ['menu', 'courses', 'agenda', 'noel', 'stock', 'maison', 'sorties', 'voeux', 'anniv'];
+const KID_READ  = ['menu', 'courses', 'agenda', 'stock', 'maison', 'sorties', 'voeux', 'anniv']; // pas "noel"
 const KID_WRITE = ['courses', 'agenda', 'sorties', 'voeux'];
 const MAX_BODY  = 512 * 1024;           // 512 Ko par document
 const SESSION_DAYS = 180;               // reste connecté 6 mois sur un appareil
@@ -124,17 +125,22 @@ $kid = $_SESSION['kid'] ?? null;
 /* Session « code enfants commun » alors que ce code a été supprimé : reconnexion obligatoire */
 if ($role === 'enfant' && $kid === null && empty($cfg['kid_hash'])) { $_SESSION = []; session_destroy(); $role = null; }
 if ($role === null) out(401, ['error' => 'login_required']);
-if ($action === 'me') out(200, ['role' => $role, 'kid' => $kid]);
+if ($action === 'me') { if ($role) { try { runDaily($cfg); } catch (Throwable $e) {} } out(200, ['role' => $role, 'kid' => $kid]); }
 
 /* --- Envoi d'e-mail (alertes) --- */
-function mimeBody(string $text, ?string $html): array {   // [en-têtes Content-*, corps]
-    if ($html === null) return ["Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64", chunk_split(base64_encode($text))];
+function mimeBody(string $text, ?string $html, ?array $attach = null): array {   // [en-têtes Content-*, corps]
+    $part = function (string $type, string $content) { return "Content-Type: $type; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($content)); };
+    if ($html === null && !$attach) return ["Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64", chunk_split(base64_encode($text))];
     $b = 'qg' . bin2hex(random_bytes(8));
-    $body = "--$b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($text))
-          . "--$b\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html)) . "--$b--\r\n";
-    return ["Content-Type: multipart/alternative; boundary=\"$b\"", $body];
+    $alt = $html === null ? $part('text/plain', $text)
+        : (function () use ($b, $part, $text, $html) { $a = $b . 'a'; return "Content-Type: multipart/alternative; boundary=\"$a\"\r\n\r\n--$a\r\n" . $part('text/plain', $text) . "--$a\r\n" . $part('text/html', $html) . "--$a--\r\n"; })();
+    if (!$attach) return ["Content-Type: multipart/alternative; boundary=\"{$b}a\"", substr($alt, strpos($alt, "\r\n\r\n") + 4)];
+    $fn = preg_replace('/[^A-Za-z0-9._-]/', '_', (string)$attach['name']);
+    $body = "--$b\r\n$alt--$b\r\nContent-Type: " . ($attach['type'] ?? 'application/octet-stream') . "; name=\"$fn\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"$fn\"\r\n\r\n"
+          . chunk_split(base64_encode((string)$attach['content'])) . "--$b--\r\n";
+    return ["Content-Type: multipart/mixed; boundary=\"$b\"", $body];
 }
-function smtpSend(array $c, string $to, string $subject, string $body, ?string &$err, ?string $html = null): bool {
+function smtpSend(array $c, string $to, string $subject, string $body, ?string &$err, ?string $html = null, ?array $attach = null): bool {
     $host = (string)($c['host'] ?? ''); $port = (int)($c['port'] ?? 587); $sec = (string)($c['secure'] ?? 'tls');
     $remote = ($sec === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
     $fp = @stream_socket_client($remote, $en, $es, 10);
@@ -161,7 +167,7 @@ function smtpSend(array $c, string $to, string $subject, string $body, ?string &
     }
     $ok = $ok && $cmd("MAIL FROM:<$from>", '250') && $cmd("RCPT TO:<$to>", '250') && $cmd('DATA', '354');
     if ($ok) {
-        [$ct, $mb] = mimeBody($body, $html);
+        [$ct, $mb] = mimeBody($body, $html, $attach);
         $msg = "From: QG famille <$from>\r\nTo: <$to>\r\nSubject: =?UTF-8?B?" . base64_encode($subject) . "?=\r\nDate: " . date('r') . "\r\nMIME-Version: 1.0\r\n$ct\r\n\r\n" . $mb;
         fwrite($fp, $msg . "\r\n.\r\n");
         $ok = $cmd('', '250');
@@ -169,20 +175,20 @@ function smtpSend(array $c, string $to, string $subject, string $body, ?string &
     if ($fp) { @fwrite($fp, "QUIT\r\n"); fclose($fp); }
     return $ok;
 }
-function notifyMail(string $to, string $subject, string $body, ?string &$err = null, ?string $html = null): bool {
+function notifyMail(string $to, string $subject, string $body, ?string &$err = null, ?string $html = null, ?array $attach = null): bool {
     $cfg = config() ?: [];
     $smtp = $cfg['smtp'] ?? null;
-    if (is_array($smtp) && !empty($smtp['host'])) return smtpSend($smtp, $to, $subject, $body, $err, $html);
+    if (is_array($smtp) && !empty($smtp['host'])) return smtpSend($smtp, $to, $subject, $body, $err, $html, $attach);
     $host = preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'] ?? 'localhost');
     $host = preg_replace('/[^a-z0-9.-]/i', '', $host);
-    [$ct, $mb] = mimeBody($body, $html);
+    [$ct, $mb] = mimeBody($body, $html, $attach);
     $headers = "From: QG famille <noreply@$host>\r\nMIME-Version: 1.0\r\n$ct\r\nX-Mailer: QG";
     $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $mb, $headers);
     if (!$ok) $err = 'mail() du serveur a échoué';
     return $ok;
 }
 const NO_ALERT_DOCS = ['menu', 'courses'];
-const DOC_LABEL = ['courses' => '🛒 Courses', 'agenda' => '📅 Agenda', 'sorties' => '🗺️ Sorties', 'voeux' => '🎅 Envies du Père Noël', 'noel' => '🎁 Coin Noël', 'stock' => '🧊 Congélo et placards', 'maison' => '🏠 Carnet de la maison'];
+const DOC_LABEL = ['courses' => '🛒 Courses', 'agenda' => '📅 Agenda', 'sorties' => '🗺️ Sorties', 'voeux' => '🎅 Envies du Père Noël', 'noel' => '🎁 Coin Noël', 'stock' => '🧊 Congélo et placards', 'maison' => '🏠 Carnet de la maison', 'anniv' => '🎂 Anniversaires'];
 function notifyList(array $cfg): array {
     $l = $cfg['notify_emails'] ?? (empty($cfg['notify_email']) ? [] : [$cfg['notify_email']]);
     return array_values(array_filter(array_map('strval', (array)$l)));
@@ -247,6 +253,93 @@ function buildAlert(string $who, string $docLabel, array $added, string $url): a
     return [$txt, $html];
 }
 
+/* --- Mail générique (bandeau + contenu + bouton) --- */
+function buildMailHtml(string $kicker, string $title, string $inner, string $url, string $btn = 'Ouvrir le QG'): string {
+    return '<!DOCTYPE html><html lang="fr"><body style="margin:0;padding:0;background:#e9f0f3;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#e9f0f3;padding:20px 10px"><tr><td align="center">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:14px;overflow:hidden">'
+        . '<tr><td style="background:#2a7f96;padding:18px 22px;color:#ffffff"><div style="font-size:13px;opacity:.85">' . h($kicker) . '</div><div style="font-size:20px;font-weight:bold;margin-top:2px">' . h($title) . '</div></td></tr>'
+        . '<tr><td style="padding:20px 22px">' . $inner
+        . '<p style="margin:18px 0 4px;text-align:center"><a href="' . h($url) . '" style="background:#2a7f96;color:#ffffff;text-decoration:none;padding:11px 24px;border-radius:999px;font-weight:bold;font-size:14px;display:inline-block">' . h($btn) . '</a></p></td></tr>'
+        . '<tr><td style="padding:12px 22px;background:#f4f8fa;color:#7a8791;font-size:12px;text-align:center">Message automatique · ' . h(date('d/m/Y à H:i')) . '</td></tr>'
+        . '</table></td></tr></table></body></html>';
+}
+function siteUrl(): string { return 'https://' . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/'; }
+
+/* --- Sauvegarde : tous les documents (jamais config.json : codes et mot de passe SMTP) --- */
+function backupBundle(): array {
+    $docs = [];
+    foreach (DOCS as $d) $docs[$d] = readDoc($d);
+    return ['app' => 'qg-famille', 'version' => localVersion(), 'date' => date('c'), 'docs' => $docs];
+}
+function sendBackupMail(array $cfg, ?string &$err = null): bool {
+    $dests = notifyList($cfg);
+    if (!$dests) { $err = "Aucune adresse e-mail n'est renseignée dans les alertes."; return false; }
+    $json = json_encode(backupBundle(), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+    $att = ['name' => 'qg-sauvegarde-' . date('Y-m-d') . '.json', 'type' => 'application/json', 'content' => $json];
+    $txt = "Voici la sauvegarde du QG de la famille (pièce jointe).\nGarde-la précieusement : pour la restaurer, onglet ✨ Plus → Sauvegarde → Restaurer.\n" . siteUrl();
+    $html = buildMailHtml('🏠 Le QG de la famille', '💾 Sauvegarde', '<p style="margin:0 0 10px;font-size:15px;color:#1d2a33">Voici la sauvegarde du QG, en <b>pièce jointe</b>.</p><p style="margin:0;font-size:13px;color:#7a8791">Pour la restaurer : onglet ✨ Plus → Sauvegarde → Restaurer. Elle ne contient ni les codes ni le mot de passe SMTP.</p>', siteUrl());
+    $ok = true;
+    foreach ($dests as $d) { $e = null; if (!notifyMail($d, 'QG : sauvegarde du ' . date('d/m/Y'), $txt, $e, $html, $att)) { $ok = false; $err = $e; } }
+    return $ok;
+}
+
+/* --- Anniversaires : prochain passage --- */
+function nextBirthday(array $x, DateTimeImmutable $today): ?array {
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', (string)($x['date'] ?? ''), $m)) return null;
+    [$y, $mo, $da] = [(int)$m[1], (int)$m[2], (int)$m[3]];
+    for ($yr = (int)$today->format('Y'); $yr <= (int)$today->format('Y') + 1; $yr++) {
+        $dd = ($mo === 2 && $da === 29 && !checkdate(2, 29, $yr)) ? 28 : $da;
+        $d = DateTimeImmutable::createFromFormat('!Y-n-j', "$yr-$mo-$dd");
+        if ($d && $d >= $today) return ['days' => (int)$today->diff($d)->days, 'date' => $d, 'age' => empty($x['noyear']) ? $yr - $y : null];
+    }
+    return null;
+}
+
+/* --- Tâches de fond : rappels d'anniversaire + sauvegarde hebdo (déclenchées par l'usage, 1x/heure max) --- */
+function runDaily(array $cfg): void {
+    $f = DATA_DIR . '/daily.json';
+    $fh = @fopen($f, 'c+'); if (!$fh) return;
+    if (!flock($fh, LOCK_EX | LOCK_NB)) { fclose($fh); return; }
+    $st = json_decode((string)stream_get_contents($fh), true); if (!is_array($st)) $st = [];
+    $now = time();
+    if ($now - (int)($st['checked'] ?? 0) < 3600) { flock($fh, LOCK_UN); fclose($fh); return; }
+    $st['checked'] = $now;
+    $dests = notifyList($cfg);
+    if ($dests) {
+        $today = new DateTimeImmutable('today');
+        $due = [];
+        $items = readDoc('anniv')['data']['items'] ?? [];
+        foreach (is_array($items) ? $items : [] as $x) {
+            if (!is_array($x) || empty($x['id'])) continue;
+            $nb = nextBirthday($x, $today);
+            if (!$nb || $nb['days'] > 7) continue;
+            $key = $x['id'] . ':' . $nb['date']->format('Y-m-d');
+            if (isset($st['sent'][$key])) continue;
+            $st['sent'][$key] = $now;
+            $due[] = [$x, $nb];
+        }
+        foreach (($st['sent'] ?? []) as $k => $t) if ($now - (int)$t > 40 * 86400) unset($st['sent'][$k]);
+        if ($due) {
+            usort($due, fn($a, $b) => $a[1]['days'] <=> $b[1]['days']);
+            $txt = "🎂 Anniversaires à venir :\n"; $rows = '';
+            foreach ($due as [$x, $nb]) {
+                $when = $nb['days'] === 0 ? "AUJOURD'HUI" : ($nb['days'] === 1 ? 'demain' : 'dans ' . $nb['days'] . ' jours');
+                $age = $nb['age'] !== null ? ' (' . $nb['age'] . ' ans)' : '';
+                $name = mb_substr((string)($x['name'] ?? ''), 0, 60);
+                $txt .= "\n• $name$age : $when, le " . $nb['date']->format('d/m');
+                $rows .= '<div style="background:#f4f8fa;border-left:4px solid #e8a33d;border-radius:8px;padding:12px 14px;margin:0 0 10px"><div style="font-size:16px;font-weight:bold;color:#1d2a33">🎂 ' . h($name) . h($age) . '</div><div style="font-size:14px;color:#1d2a33;margin-top:3px">' . h($when) . ' · le ' . h($nb['date']->format('d/m')) . '</div></div>';
+            }
+            $html = buildMailHtml('🏠 Le QG de la famille', '🎂 Anniversaires', $rows, siteUrl());
+            foreach ($dests as $d) { $e = null; notifyMail($d, '🎂 Anniversaire à souhaiter !', $txt . "\n\n" . siteUrl(), $e, $html); }
+        }
+        // sauvegarde hebdomadaire (la première fois : on démarre le compteur sans rien envoyer)
+        if (!isset($st['backup'])) $st['backup'] = $now;
+        elseif ($now - (int)$st['backup'] >= 7 * 86400) { $e = null; if (sendBackupMail($cfg, $e)) $st['backup'] = $now; }
+    }
+    ftruncate($fh, 0); rewind($fh); fwrite($fh, json_encode($st)); flock($fh, LOCK_UN); fclose($fh);
+}
+
 /* --- Codes individuels des enfants (parents uniquement) --- */
 function saveConfig(array $c): bool {
     return file_put_contents(DATA_DIR . '/config.json', json_encode($c), LOCK_EX) !== false;
@@ -276,6 +369,43 @@ if ($action === 'kids') {
     } else out(400, ['error' => 'op']);
     if (!saveConfig($cfg)) out(500, ['error' => 'write', 'message' => 'Écriture impossible dans data/.']);
     out(200, $list());
+}
+
+/* --- Sauvegarde / restauration (parents uniquement) --- */
+if ($action === 'backup') {
+    if ($role !== 'parent') out(403, ['error' => 'forbidden']);
+    if ($method === 'GET') {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="qg-sauvegarde-' . date('Y-m-d') . '.json"');
+        echo json_encode(backupBundle(), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        exit;
+    }
+    $err = null;
+    $ok = sendBackupMail($cfg, $err);
+    out($ok ? 200 : 500, $ok ? ['sent' => true] : ['error' => 'mail', 'message' => $err ?: "L'envoi a échoué."]);
+}
+if ($action === 'restore' && $method === 'POST') {
+    if ($role !== 'parent') out(403, ['error' => 'forbidden']);
+    $raw = (string)file_get_contents('php://input', false, null, 0, 8 * 1024 * 1024 + 1);
+    if (strlen($raw) > 8 * 1024 * 1024) out(413, ['error' => 'too_large']);
+    $b = json_decode($raw, true);
+    if (!is_array($b) || ($b['app'] ?? '') !== 'qg-famille' || !is_array($b['docs'] ?? null)) out(400, ['error' => 'bad_file', 'message' => "Ce fichier n'est pas une sauvegarde du QG."]);
+    $todo = [];
+    foreach ($b['docs'] as $name => $d) {
+        if (!in_array($name, DOCS, true) || !is_array($d) || !array_key_exists('data', $d) || $d['data'] === null) continue;
+        if (!is_array($d['data']) || !validIds($d['data']) || strlen((string)json_encode($d['data'])) > MAX_BODY) out(400, ['error' => 'bad_file', 'message' => "Document « $name » invalide."]);
+        $todo[$name] = $d['data'];
+    }
+    if (!$todo) out(400, ['error' => 'bad_file', 'message' => 'Aucun document à restaurer.']);
+    foreach ($todo as $name => $data) {
+        $lock = fopen(docPath($name) . '.lock', 'c'); flock($lock, LOCK_EX);
+        $cur = readDoc($name);
+        $next = ['version' => (int)$cur['version'] + 1, 'data' => $data, 'updated' => date('c')];
+        $tmp = docPath($name) . '.tmp';
+        file_put_contents($tmp, json_encode($next, JSON_UNESCAPED_UNICODE)); rename($tmp, docPath($name));
+        flock($lock, LOCK_UN); fclose($lock);
+    }
+    out(200, ['restored' => array_keys($todo)]);
 }
 
 /* --- Alertes e-mail (parents uniquement) --- */
