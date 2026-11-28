@@ -296,9 +296,9 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
     </div>
     <div class="card parent-only" style="margin-top:14px">
       <h2>📧 Alertes e-mail</h2>
-      <div class="muted small">Reçois un e-mail dès qu'un enfant ajoute une course, un rendez-vous, une sortie ou une envie.</div>
+      <div class="muted small">Reçois un e-mail à chaque ajout (course, rendez-vous, sortie, envie, congélo, maison…), par les enfants comme par les parents.</div>
       <form class="form" id="notifyForm" style="margin-top:10px">
-        <label>Ton adresse e-mail<input type="email" id="notifyEmail" placeholder="vide = pas d'alertes" autocomplete="email"></label>
+        <label>Adresses qui reçoivent les alertes (5 max, séparées par une virgule)<input type="text" id="notifyEmail" placeholder="vide = pas d'alertes" autocomplete="email"></label>
         <details style="margin-top:6px;grid-column:1/-1"><summary class="small">⚙️ Serveur SMTP (optionnel, plus fiable)</summary>
           <div class="muted small" style="margin:6px 0">Vide = envoi par le serveur OVH (peut finir en spam). Sinon renseigne ton compte mail (ex. Outlook : smtp-mail.outlook.com, 587, STARTTLS).</div>
           <label>Serveur<input id="smHost" placeholder="smtp.exemple.fr" autocomplete="off"></label>

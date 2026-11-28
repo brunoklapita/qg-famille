@@ -172,7 +172,11 @@ function notifyMail(string $to, string $subject, string $body, ?string &$err = n
     if (!$ok) $err = 'mail() du serveur a échoué';
     return $ok;
 }
-const DOC_LABEL = ['courses' => '🛒 Courses', 'agenda' => '📅 Agenda', 'sorties' => '🗺️ Sorties', 'voeux' => '🎅 Liste de Noël'];
+const DOC_LABEL = ['courses' => '🛒 Courses', 'agenda' => '📅 Agenda', 'sorties' => '🗺️ Sorties', 'voeux' => '🎅 Envies du Père Noël', 'noel' => '🎁 Coin Noël', 'stock' => '🧊 Congélo et placards', 'maison' => '🏠 Carnet de la maison'];
+function notifyList(array $cfg): array {
+    $l = $cfg['notify_emails'] ?? (empty($cfg['notify_email']) ? [] : [$cfg['notify_email']]);
+    return array_values(array_filter(array_map('strval', (array)$l)));
+}
 function itemLabel($x): string {
     foreach (['title', 'titre', 'name', 'nom', 'text', 'label', 'what'] as $k) if (!empty($x[$k]) && is_string($x[$k])) return mb_substr($x[$k], 0, 80);
     return '(sans titre)';
@@ -225,14 +229,16 @@ if ($action === 'notify') {
     if ($role !== 'parent') out(403, ['error' => 'forbidden']);
     $view = function () use (&$cfg) {
         $s = $cfg['smtp'] ?? [];
-        return ['email' => $cfg['notify_email'] ?? '', 'smtp' => ['host' => $s['host'] ?? '', 'port' => (int)($s['port'] ?? 587), 'secure' => $s['secure'] ?? 'tls', 'user' => $s['user'] ?? '', 'from' => $s['from'] ?? '', 'has_pass' => !empty($s['pass'])]];
+        return ['email' => implode(', ', notifyList($cfg)), 'smtp' => ['host' => $s['host'] ?? '', 'port' => (int)($s['port'] ?? 587), 'secure' => $s['secure'] ?? 'tls', 'user' => $s['user'] ?? '', 'from' => $s['from'] ?? '', 'has_pass' => !empty($s['pass'])]];
     };
     if ($method === 'GET') out(200, $view());
     $b = json_decode((string)file_get_contents('php://input'), true);
     if (!is_array($b)) out(400, ['error' => 'bad_body']);
-    $mail = trim((string)($b['email'] ?? ''));
-    if ($mail !== '' && (!filter_var($mail, FILTER_VALIDATE_EMAIL) || strlen($mail) > 120)) out(400, ['error' => 'bad_email', 'message' => 'Adresse e-mail invalide.']);
-    if ($mail === '') unset($cfg['notify_email']); else $cfg['notify_email'] = $mail;
+    $mails = array_values(array_unique(array_filter(preg_split('/[\s,;]+/', (string)($b['email'] ?? '')))));
+    if (count($mails) > 5) out(400, ['error' => 'too_many', 'message' => '5 adresses maximum.']);
+    foreach ($mails as $m) if (!filter_var($m, FILTER_VALIDATE_EMAIL) || strlen($m) > 120) out(400, ['error' => 'bad_email', 'message' => 'Adresse invalide : ' . mb_substr($m, 0, 60)]);
+    unset($cfg['notify_email']);
+    if (!$mails) unset($cfg['notify_emails']); else $cfg['notify_emails'] = $mails;
     $in = is_array($b['smtp'] ?? null) ? $b['smtp'] : [];
     $host = trim((string)($in['host'] ?? ''));
     if ($host === '') unset($cfg['smtp']);
@@ -252,11 +258,13 @@ if ($action === 'notify') {
     }
     if (!saveConfig($cfg)) out(500, ['error' => 'write', 'message' => 'Écriture impossible dans data/.']);
     $res = $view(); $res['tested'] = false;
-    if ($mail !== '') {
-        $err = null;
-        $res['tested'] = true;
-        $res['sent'] = notifyMail($mail, 'QG : alertes activées ✅', 'Parfait, tu recevras un e-mail quand un enfant ajoute quelque chose dans le QG.', $err);
-        if (!$res['sent']) $res['error'] = $err;
+    if ($mails) {
+        $res['tested'] = true; $res['sent'] = true; $errs = [];
+        foreach ($mails as $m) {
+            $err = null;
+            if (!notifyMail($m, 'QG : alertes activées ✅', 'Parfait, tu recevras un e-mail à chaque ajout dans le QG.', $err)) { $res['sent'] = false; $errs[] = "$m : $err"; }
+        }
+        if (!$res['sent']) $res['error'] = implode(' | ', $errs);
     }
     out(200, $res);
 }
@@ -377,11 +385,14 @@ if ($method === 'POST') {
     file_put_contents($tmp, json_encode($next, JSON_UNESCAPED_UNICODE));
     rename($tmp, docPath($doc));
     flock($lock, LOCK_UN); fclose($lock);
-    if ($role === 'enfant' && !empty($cfg['notify_email'])) {
+    $dests = notifyList($cfg);
+    if ($dests && $doc !== 'menu') {
         $added = addedItems(is_array($cur['data']) ? $cur['data'] : [], $data);
         if ($added) {
+            $who = $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant');
             $list = implode("\n", array_map(fn($a) => '• ' . $a, array_slice($added, 0, 10)));
-            notifyMail($cfg['notify_email'], ($kid ?: 'Un enfant') . ' a ajouté du nouveau dans le QG', ($kid ?: 'Un enfant') . ' a ajouté dans « ' . (DOC_LABEL[$doc] ?? $doc) . " » :\n\n$list\n\nhttps://" . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/');
+            $txt = $who . ' a ajouté dans « ' . (DOC_LABEL[$doc] ?? $doc) . " » :\n\n$list\n\nhttps://" . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/';
+            foreach ($dests as $d) notifyMail($d, $who . ' a ajouté du nouveau dans le QG', $txt);
         }
     }
     out(200, ['version' => $next['version']]);
