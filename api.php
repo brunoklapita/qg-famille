@@ -127,7 +127,14 @@ if ($role === null) out(401, ['error' => 'login_required']);
 if ($action === 'me') out(200, ['role' => $role, 'kid' => $kid]);
 
 /* --- Envoi d'e-mail (alertes) --- */
-function smtpSend(array $c, string $to, string $subject, string $body, ?string &$err): bool {
+function mimeBody(string $text, ?string $html): array {   // [en-têtes Content-*, corps]
+    if ($html === null) return ["Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64", chunk_split(base64_encode($text))];
+    $b = 'qg' . bin2hex(random_bytes(8));
+    $body = "--$b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($text))
+          . "--$b\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html)) . "--$b--\r\n";
+    return ["Content-Type: multipart/alternative; boundary=\"$b\"", $body];
+}
+function smtpSend(array $c, string $to, string $subject, string $body, ?string &$err, ?string $html = null): bool {
     $host = (string)($c['host'] ?? ''); $port = (int)($c['port'] ?? 587); $sec = (string)($c['secure'] ?? 'tls');
     $remote = ($sec === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
     $fp = @stream_socket_client($remote, $en, $es, 10);
@@ -154,43 +161,90 @@ function smtpSend(array $c, string $to, string $subject, string $body, ?string &
     }
     $ok = $ok && $cmd("MAIL FROM:<$from>", '250') && $cmd("RCPT TO:<$to>", '250') && $cmd('DATA', '354');
     if ($ok) {
-        $msg = "From: QG famille <$from>\r\nTo: <$to>\r\nSubject: =?UTF-8?B?" . base64_encode($subject) . "?=\r\nDate: " . date('r') . "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($body));
+        [$ct, $mb] = mimeBody($body, $html);
+        $msg = "From: QG famille <$from>\r\nTo: <$to>\r\nSubject: =?UTF-8?B?" . base64_encode($subject) . "?=\r\nDate: " . date('r') . "\r\nMIME-Version: 1.0\r\n$ct\r\n\r\n" . $mb;
         fwrite($fp, $msg . "\r\n.\r\n");
         $ok = $cmd('', '250');
     }
     if ($fp) { @fwrite($fp, "QUIT\r\n"); fclose($fp); }
     return $ok;
 }
-function notifyMail(string $to, string $subject, string $body, ?string &$err = null): bool {
+function notifyMail(string $to, string $subject, string $body, ?string &$err = null, ?string $html = null): bool {
     $cfg = config() ?: [];
     $smtp = $cfg['smtp'] ?? null;
-    if (is_array($smtp) && !empty($smtp['host'])) return smtpSend($smtp, $to, $subject, $body, $err);
+    if (is_array($smtp) && !empty($smtp['host'])) return smtpSend($smtp, $to, $subject, $body, $err, $html);
     $host = preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'] ?? 'localhost');
     $host = preg_replace('/[^a-z0-9.-]/i', '', $host);
-    $headers = "From: QG famille <noreply@$host>\r\nContent-Type: text/plain; charset=UTF-8\r\nX-Mailer: QG";
-    $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $headers);
+    [$ct, $mb] = mimeBody($body, $html);
+    $headers = "From: QG famille <noreply@$host>\r\nMIME-Version: 1.0\r\n$ct\r\nX-Mailer: QG";
+    $ok = @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $mb, $headers);
     if (!$ok) $err = 'mail() du serveur a échoué';
     return $ok;
 }
+const NO_ALERT_DOCS = ['menu', 'courses'];
 const DOC_LABEL = ['courses' => '🛒 Courses', 'agenda' => '📅 Agenda', 'sorties' => '🗺️ Sorties', 'voeux' => '🎅 Envies du Père Noël', 'noel' => '🎁 Coin Noël', 'stock' => '🧊 Congélo et placards', 'maison' => '🏠 Carnet de la maison'];
 function notifyList(array $cfg): array {
     $l = $cfg['notify_emails'] ?? (empty($cfg['notify_email']) ? [] : [$cfg['notify_email']]);
     return array_values(array_filter(array_map('strval', (array)$l)));
 }
-function itemLabel($x): string {
-    foreach (['title', 'titre', 'name', 'nom', 'text', 'label', 'what'] as $k) if (!empty($x[$k]) && is_string($x[$k])) return mb_substr($x[$k], 0, 80);
-    return '(sans titre)';
+const FIELD_LABEL = ['date' => 'Date', 'endDate' => "Jusqu'au", 'time' => 'Heure', 'endTime' => 'Fin', 'who' => 'Pour', 'pour' => 'Pour', 'place' => 'Lieu', 'lieu' => 'Lieu',
+    'type' => 'Type', 'qty' => 'Quantité', 'zone' => 'Rangement', 'prix' => 'Prix', 'lien' => 'Lien', 'every' => 'Tous les (jours)', 'last' => 'Dernier passage',
+    'job' => 'Métier', 'tel' => 'Téléphone', 'note' => 'Note', 'idee' => 'Idée', 'statut' => 'Statut'];
+const TITLE_KEYS = ['title', 'titre', 'name', 'idee'];
+const LIST_LABEL = ['events' => 'Rendez-vous', 'items' => 'Éléments', 'gifts' => 'Idées cadeaux', 'tasks' => 'Tâches', 'contacts' => 'Contacts'];
+function fmtVal(string $k, $v): string {
+    if (is_bool($v) || $v === '' || $v === null || is_array($v)) return '';
+    $v = (string)$v;
+    if (in_array($k, ['date', 'endDate', 'last'], true) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m)) return "$m[3]/$m[2]/$m[1]";
+    if ($k === 'prix') return ((float)$v > 0) ? rtrim(rtrim(number_format((float)$v, 2, ',', ' '), '0'), ',') . ' €' : '';
+    return mb_substr($v, 0, 300);
 }
-/* Éléments (avec id) présents dans $new et absents de $old, sur tous les tableaux de premier niveau */
+/* Éléments (avec id) présents dans $new et absents de $old : [['list'=>..., 'title'=>..., 'fields'=>[libellé=>valeur]]] */
 function addedItems(array $old, array $new): array {
     $res = [];
     foreach ($new as $key => $arr) {
         if (!is_array($arr) || $arr !== array_values($arr)) continue;
         $had = [];
         foreach (($old[$key] ?? []) as $x) if (is_array($x) && isset($x['id'])) $had[$x['id']] = true;
-        foreach ($arr as $x) if (is_array($x) && isset($x['id']) && !isset($had[$x['id']])) $res[] = itemLabel($x);
+        foreach ($arr as $x) {
+            if (!is_array($x) || !isset($x['id']) || isset($had[$x['id']])) continue;
+            $title = '(sans titre)';
+            foreach (TITLE_KEYS as $t) if (!empty($x[$t]) && is_string($x[$t])) { $title = mb_substr($x[$t], 0, 100); break; }
+            $fields = [];
+            foreach (FIELD_LABEL as $k => $lab) { $v = fmtVal($k, $x[$k] ?? null); if ($v !== '') $fields[$lab] = $v; }
+            if (!empty($x['star'])) $fields['Envie'] = '⭐ en priorité';
+            $res[] = ['list' => LIST_LABEL[$key] ?? ucfirst($key), 'title' => $title, 'fields' => $fields];
+        }
     }
     return $res;
+}
+function h(string $x): string { return htmlspecialchars($x, ENT_QUOTES, 'UTF-8'); }
+function buildAlert(string $who, string $docLabel, array $added, string $url): array {   // [texte, html]
+    $n = count($added);
+    $txt = "$who a ajouté " . ($n > 1 ? "$n éléments" : 'un élément') . " dans « $docLabel » :\n";
+    $cards = '';
+    foreach (array_slice($added, 0, 10) as $a) {
+        $txt .= "\n• " . $a['title'] . "\n";
+        $rows = '';
+        foreach ($a['fields'] as $lab => $val) {
+            $txt .= "   $lab : $val\n";
+            $v = ($lab === 'Lien' && preg_match('#^https?://#i', $val)) ? '<a href="' . h($val) . '" style="color:#2a7f96">' . h(mb_strimwidth($val, 0, 50, '…')) . '</a>' : h($val);
+            $rows .= '<tr><td style="padding:3px 12px 3px 0;color:#7a8791;font-size:13px;white-space:nowrap;vertical-align:top">' . h($lab) . '</td><td style="padding:3px 0;color:#1d2a33;font-size:14px">' . $v . '</td></tr>';
+        }
+        $cards .= '<div style="background:#f4f8fa;border-left:4px solid #5db3c9;border-radius:8px;padding:12px 14px;margin:0 0 10px"><div style="font-size:16px;font-weight:bold;color:#1d2a33">' . h($a['title']) . '</div>'
+            . ($rows ? '<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:6px">' . $rows . '</table>' : '') . '</div>';
+    }
+    if ($n > 10) { $txt .= "\n… et " . ($n - 10) . " autre(s).\n"; $cards .= '<div style="color:#7a8791;font-size:13px">… et ' . ($n - 10) . ' autre(s).</div>'; }
+    $txt .= "\nOuvrir le QG : $url\n";
+    $html = '<!DOCTYPE html><html lang="fr"><body style="margin:0;padding:0;background:#e9f0f3;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#e9f0f3;padding:20px 10px"><tr><td align="center">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:14px;overflow:hidden">'
+        . '<tr><td style="background:#2a7f96;padding:18px 22px;color:#ffffff"><div style="font-size:13px;opacity:.85">🏠 Le QG de la famille</div><div style="font-size:20px;font-weight:bold;margin-top:2px">' . h($docLabel) . '</div></td></tr>'
+        . '<tr><td style="padding:20px 22px"><p style="margin:0 0 14px;font-size:15px;color:#1d2a33"><b>' . h($who) . '</b> a ajouté ' . ($n > 1 ? "$n éléments" : 'un élément') . ' :</p>' . $cards
+        . '<p style="margin:18px 0 4px;text-align:center"><a href="' . h($url) . '" style="background:#2a7f96;color:#ffffff;text-decoration:none;padding:11px 24px;border-radius:999px;font-weight:bold;font-size:14px;display:inline-block">Ouvrir le QG</a></p></td></tr>'
+        . '<tr><td style="padding:12px 22px;background:#f4f8fa;color:#7a8791;font-size:12px;text-align:center">Alerte automatique · ' . h(date('d/m/Y à H:i')) . '</td></tr>'
+        . '</table></td></tr></table></body></html>';
+    return [$txt, $html];
 }
 
 /* --- Codes individuels des enfants (parents uniquement) --- */
@@ -262,7 +316,7 @@ if ($action === 'notify') {
         $res['tested'] = true; $res['sent'] = true; $errs = [];
         foreach ($mails as $m) {
             $err = null;
-            if (!notifyMail($m, 'QG : alertes activées ✅', 'Parfait, tu recevras un e-mail à chaque ajout dans le QG.', $err)) { $res['sent'] = false; $errs[] = "$m : $err"; }
+            if (!notifyMail($m, 'QG : alertes activées ✅', 'Parfait, tu recevras un e-mail à chaque ajout dans le QG (sauf courses et menus).', $err, '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:20px;background:#f4f8fa;border-radius:12px"><h2 style="color:#2a7f96;margin:0 0 8px">🏠 Le QG de la famille</h2><p style="font-size:15px;color:#1d2a33">Alertes activées ✅<br>Tu recevras un e-mail à chaque ajout (sauf courses et menus).</p></div>')) { $res['sent'] = false; $errs[] = "$m : $err"; }
         }
         if (!$res['sent']) $res['error'] = implode(' | ', $errs);
     }
@@ -386,13 +440,13 @@ if ($method === 'POST') {
     rename($tmp, docPath($doc));
     flock($lock, LOCK_UN); fclose($lock);
     $dests = notifyList($cfg);
-    if ($dests && $doc !== 'menu') {
+    if ($dests && !in_array($doc, NO_ALERT_DOCS, true)) {
         $added = addedItems(is_array($cur['data']) ? $cur['data'] : [], $data);
         if ($added) {
             $who = $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant');
-            $list = implode("\n", array_map(fn($a) => '• ' . $a, array_slice($added, 0, 10)));
-            $txt = $who . ' a ajouté dans « ' . (DOC_LABEL[$doc] ?? $doc) . " » :\n\n$list\n\nhttps://" . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/';
-            foreach ($dests as $d) notifyMail($d, $who . ' a ajouté du nouveau dans le QG', $txt);
+            $url = 'https://' . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/';
+            [$txt, $html] = buildAlert($who, DOC_LABEL[$doc] ?? $doc, $added, $url);
+            foreach ($dests as $d) notifyMail($d, $who . ' a ajouté du nouveau dans le QG', $txt, $e, $html);
         }
     }
     out(200, ['version' => $next['version']]);
