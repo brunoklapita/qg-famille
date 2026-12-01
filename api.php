@@ -66,6 +66,17 @@ if ($action === 'cron') {
     out(200, ['ok' => true, 'at' => date('c')]);
 }
 
+/* --- Flux iCal : abonnement calendrier, protégé par un lien secret --- */
+if ($action === 'ical') {
+    $k = (string)($_GET['key'] ?? '');
+    if (empty($cfg['ical_key']) || !hash_equals((string)$cfg['ical_key'], $k)) { http_response_code(403); header('Content-Type: text/plain'); echo 'forbidden'; exit; }
+    header('Content-Type: text/calendar; charset=utf-8');
+    header('Content-Disposition: inline; filename="qg-famille.ics"');
+    header('Cache-Control: private, max-age=600');
+    echo buildIcal();
+    exit;
+}
+
 /* --- Session --- */
 $sessDir = DATA_DIR . '/sessions';
 if (!is_dir($sessDir)) @mkdir($sessDir, 0700, true);
@@ -310,6 +321,119 @@ function nextBirthday(array $x, DateTimeImmutable $today): ?array {
     return null;
 }
 
+/* --- Flux iCal (abonnement calendrier) --- */
+function icalEsc(string $t): string { return str_replace(["\\", ";", ",", "\r\n", "\n", "\r"], ["\\\\", "\;", "\\,", "\\n", "\\n", ''], $t); }
+function icalFold(string $l): string {
+    $out = ''; $first = true;
+    while (strlen($l) > 0) {
+        $max = $first ? 75 : 74;
+        $chunk = mb_strcut($l, 0, $max, 'UTF-8');
+        $out .= ($first ? '' : "\r\n ") . $chunk;
+        $l = substr($l, strlen($chunk)); $first = false;
+    }
+    return $out . "\r\n";
+}
+function buildIcal(): string {
+    $tz = new DateTimeZone('Europe/Paris'); $utc = new DateTimeZone('UTC');
+    $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//QG famille//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+        'X-WR-CALNAME:QG de la famille', 'X-WR-TIMEZONE:Europe/Paris', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+    $stamp = gmdate('Ymd\THis\Z');
+    $evs = readDoc('agenda')['data']['events'] ?? [];
+    foreach (is_array($evs) ? $evs : [] as $e) {
+        if (!is_array($e) || empty($e['id']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['date'] ?? ''))) continue;
+        $date = $e['date']; $time = preg_match('/^\d{2}:\d{2}$/', (string)($e['time'] ?? '')) ? $e['time'] : '';
+        $endDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['endDate'] ?? '')) ? $e['endDate'] : '';
+        $endTime = preg_match('/^\d{2}:\d{2}$/', (string)($e['endTime'] ?? '')) ? $e['endTime'] : '';
+        $L = ['BEGIN:VEVENT', 'UID:' . $e['id'] . '@qg-famille', 'DTSTAMP:' . $stamp];
+        if ($time === '') {
+            $d0 = new DateTimeImmutable($date); $d1 = new DateTimeImmutable($endDate !== '' && $endDate >= $date ? $endDate : $date);
+            $L[] = 'DTSTART;VALUE=DATE:' . $d0->format('Ymd'); $L[] = 'DTEND;VALUE=DATE:' . $d1->modify('+1 day')->format('Ymd');
+        } else {
+            $st = new DateTimeImmutable("$date $time", $tz);
+            if ($endTime !== '') $en = new DateTimeImmutable((($endDate !== '' && $endDate >= $date) ? $endDate : $date) . " $endTime", $tz);
+            elseif ($endDate !== '' && $endDate > $date) $en = new DateTimeImmutable("$endDate 23:59", $tz);
+            else $en = $st->modify('+1 hour');
+            if ($en <= $st) $en = $st->modify('+1 hour');
+            $L[] = 'DTSTART:' . $st->setTimezone($utc)->format('Ymd\THis\Z'); $L[] = 'DTEND:' . $en->setTimezone($utc)->format('Ymd\THis\Z');
+        }
+        $L[] = 'SUMMARY:' . icalEsc(mb_substr((string)($e['title'] ?? 'Sans titre'), 0, 120));
+        $desc = []; if (!empty($e['who']) && is_string($e['who'])) $desc[] = 'Pour : ' . $e['who'];
+        foreach (['place' => 'Lieu', 'note' => 'Note'] as $k => $lab) if (!empty($e[$k]) && is_string($e[$k])) $desc[] = "$lab : " . $e[$k];
+        if ($desc) $L[] = 'DESCRIPTION:' . icalEsc(implode("\n", $desc));
+        $L[] = 'END:VEVENT';
+        foreach ($L as $l) $lines[] = $l;
+    }
+    $today = new DateTimeImmutable('today');
+    $bd = readDoc('anniv')['data']['items'] ?? [];
+    foreach (is_array($bd) ? $bd : [] as $x) {
+        if (!is_array($x) || empty($x['id'])) continue;
+        $nb = nextBirthday($x, $today); if (!$nb) continue;
+        foreach (['BEGIN:VEVENT', 'UID:' . $x['id'] . '@qg-famille-anniv', 'DTSTAMP:' . $stamp, 'DTSTART;VALUE=DATE:' . $nb['date']->format('Ymd'),
+            'DTEND;VALUE=DATE:' . $nb['date']->modify('+1 day')->format('Ymd'), 'RRULE:FREQ=YEARLY', 'SUMMARY:' . icalEsc('🎂 Anniversaire de ' . mb_substr((string)($x['name'] ?? ''), 0, 60)),
+            'TRANSP:TRANSPARENT', 'END:VEVENT'] as $l) $lines[] = $l;
+    }
+    $lines[] = 'END:VCALENDAR';
+    return implode('', array_map('icalFold', $lines));
+}
+
+/* --- Résumé de la semaine (dimanche soir) --- */
+const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+function digestRow(string $l, string $r): string { return '<tr><td style="padding:4px 12px 4px 0;color:#7a8791;font-size:13px;white-space:nowrap;vertical-align:top">' . h($l) . '</td><td style="padding:4px 0;color:#1d2a33;font-size:14px">' . h($r) . '</td></tr>'; }
+function digestBlock(string $title, string $rows): string { return '<div style="background:#f4f8fa;border-left:4px solid #5db3c9;border-radius:8px;padding:12px 14px;margin:0 0 12px"><div style="font-size:16px;font-weight:bold;color:#1d2a33;margin-bottom:4px">' . h($title) . '</div><table role="presentation" cellpadding="0" cellspacing="0">' . $rows . '</table></div>'; }
+function buildDigest(DateTimeImmutable $mon): array {   // [texte, html]
+    $sun = $mon->modify('+6 days'); $mk = $mon->format('Y-m-d'); $sk = $sun->format('Y-m-d');
+    $fr = fn(DateTimeImmutable $d) => JOURS[(int)$d->format('N') - 1] . ' ' . $d->format('j/m');
+    $txt = 'Semaine du ' . $mon->format('d/m') . ' au ' . $sun->format('d/m') . "\n"; $html = '';
+    // Menus
+    $menu = readDoc('menu')['data'] ?? [];
+    $rows = ''; $t = '';
+    if (is_array($menu) && ($menu['weekStart'] ?? '') === $mk && !empty($menu['labels']) && is_array($menu['labels'])) {
+        foreach (['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'] as $i => $dk) {
+            foreach (['m' => 'midi', 'd' => 'soir'] as $sk2 => $lab) {
+                $lbl = $menu['labels'][$dk . '_' . $sk2] ?? null; if (!$lbl) continue;
+                $day = JOURS[$i] . ($sk2 === 'm' ? ' midi' : ' soir');
+                $rows .= digestRow($day, (string)$lbl); $t .= "• $day : $lbl\n";
+            }
+        }
+    }
+    if ($rows !== '') { $html .= digestBlock('🍽️ Menus', $rows); $txt .= "\n🍽️ MENUS\n$t"; }
+    else { $html .= digestBlock('🍽️ Menus', digestRow('', "Le menu de cette semaine n'est pas encore prévu dans le QG.")); $txt .= "\n🍽️ MENUS\nLe menu de cette semaine n'est pas encore prévu dans le QG.\n"; }
+    // Agenda
+    $evs = []; foreach ((readDoc('agenda')['data']['events'] ?? []) as $e) {
+        if (!is_array($e) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['date'] ?? ''))) continue;
+        $end = (!empty($e['endDate']) && $e['endDate'] >= $e['date']) ? $e['endDate'] : $e['date'];
+        if ($end >= $mk && $e['date'] <= $sk) $evs[] = $e;
+    }
+    usort($evs, fn($a, $b) => [$a['date'], $a['time'] ?? ''] <=> [$b['date'], $b['time'] ?? '']);
+    $rows = ''; $t = '';
+    foreach ($evs as $e) {
+        $d = new DateTimeImmutable($e['date']);
+        $when = $fr($d) . (!empty($e['endDate']) && $e['endDate'] > $e['date'] ? ' → ' . $fr(new DateTimeImmutable($e['endDate'])) : '') . (!empty($e['time']) ? ' · ' . $e['time'] : '');
+        $what = mb_substr((string)($e['title'] ?? ''), 0, 100) . (!empty($e['who']) && is_string($e['who']) ? ' (' . $e['who'] . ')' : '');
+        $rows .= digestRow($when, $what); $t .= "• $when : $what\n";
+    }
+    $html .= digestBlock('📅 Agenda', $rows !== '' ? $rows : digestRow('', 'Rien de prévu pour le moment.')); $txt .= "\n📅 AGENDA\n" . ($t !== '' ? $t : "Rien de prévu pour le moment.\n");
+    // Anniversaires
+    $rows = ''; $t = '';
+    foreach ((readDoc('anniv')['data']['items'] ?? []) as $x) {
+        if (!is_array($x)) continue;
+        $nb = nextBirthday($x, $mon); if (!$nb || $nb['date'] > $sun) continue;
+        $name = mb_substr((string)($x['name'] ?? ''), 0, 60) . ($nb['age'] !== null ? ' (' . $nb['age'] . ' ans)' : '');
+        $rows .= digestRow($fr($nb['date']), '🎂 ' . $name); $t .= '• ' . $fr($nb['date']) . " : $name\n";
+    }
+    if ($rows !== '') { $html .= digestBlock('🎂 Anniversaires', $rows); $txt .= "\n🎂 ANNIVERSAIRES\n$t"; }
+    $url = siteUrl();
+    return [$txt . "\n$url\n", buildMailHtml('🏠 Le QG de la famille', 'Ta semaine du ' . $mon->format('d/m') . ' au ' . $sun->format('d/m'), $html, $url)];
+}
+function sendDigest(array $cfg, DateTimeImmutable $mon, ?string &$err = null): bool {
+    $dests = notifyList($cfg);
+    if (!$dests) { $err = "Aucune adresse e-mail n'est renseignée dans les alertes."; return false; }
+    [$txt, $html] = buildDigest($mon);
+    $ok = true; $sub = '📅 Ta semaine au QG (du ' . $mon->format('d/m') . ')';
+    foreach ($dests as $d) { $e = null; if (!notifyMail($d, $sub, $txt, $e, $html)) { $ok = false; $err = $e; } }
+    return $ok;
+}
+
 /* --- Tâches de fond : rappels d'anniversaire + sauvegarde hebdo (déclenchées par l'usage, 1x/heure max) --- */
 function runDaily(array $cfg, bool $force = false): void {
     $f = DATA_DIR . '/daily.json';
@@ -349,6 +473,13 @@ function runDaily(array $cfg, bool $force = false): void {
             $html = buildMailHtml('🏠 Le QG de la famille', '🎂 Anniversaires', $rows, siteUrl());
             foreach ($dests as $d) { $e = null; notifyMail($d, '🎂 Anniversaire à souhaiter !', $txt . "\n\n" . siteUrl(), $e, $html); }
         }
+        // résumé de la semaine : dimanche dès 17h (rattrapage le lundi matin)
+        $dow = (int)date('N'); $hr = (int)date('G');
+        if (($dow === 7 && $hr >= 17) || ($dow === 1 && $hr < 12)) {
+            $mon = $dow === 7 ? $today->modify('+1 day') : $today;
+            $dk = $mon->format('Y-m-d');
+            if (($st['digest'] ?? '') !== $dk) { $st['digest'] = $dk; $e = null; sendDigest($cfg, $mon, $e); }
+        }
         // sauvegarde hebdomadaire (la première fois : on démarre le compteur sans rien envoyer)
         if (!isset($st['backup'])) $st['backup'] = $now;
         elseif ($now - (int)$st['backup'] >= 7 * 86400) { $e = null; if (sendBackupMail($cfg, $e)) $st['backup'] = $now; }
@@ -385,6 +516,24 @@ if ($action === 'kids') {
     } else out(400, ['error' => 'op']);
     if (!saveConfig($cfg)) out(500, ['error' => 'write', 'message' => 'Écriture impossible dans data/.']);
     out(200, $list());
+}
+
+/* --- Lien d'abonnement calendrier (parents) --- */
+if ($action === 'icalkey') {
+    if ($role !== 'parent') out(403, ['error' => 'forbidden']);
+    $b = $method === 'POST' ? json_decode((string)file_get_contents('php://input'), true) : [];
+    if (empty($cfg['ical_key']) || (is_array($b) && ($b['op'] ?? '') === 'regen')) {
+        $cfg['ical_key'] = bin2hex(random_bytes(16));
+        if (!saveConfig($cfg)) out(500, ['error' => 'write', 'message' => 'Écriture impossible dans data/.']);
+    }
+    out(200, ['url' => siteUrl() . 'api.php?action=ical&key=' . $cfg['ical_key']]);
+}
+/* --- Résumé de la semaine, envoi immédiat (parents) --- */
+if ($action === 'digest' && $method === 'POST') {
+    if ($role !== 'parent') out(403, ['error' => 'forbidden']);
+    $t = new DateTimeImmutable('today'); $err = null;
+    $ok = sendDigest($cfg, $t->modify('monday this week') < $t && (int)date('N') >= 5 ? $t->modify('next monday') : $t->modify('monday this week'), $err);
+    out($ok ? 200 : 500, $ok ? ['sent' => true] : ['error' => 'mail', 'message' => $err ?: "L'envoi a échoué."]);
 }
 
 /* --- Sauvegarde / restauration (parents uniquement) --- */

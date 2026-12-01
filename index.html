@@ -301,6 +301,18 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
       <button class="btn full" id="installBtn" style="margin-top:10px;display:none">📲 Installer le QG</button>
     </div>
     <div class="card parent-only" style="margin-top:14px">
+      <h2>📆 Agenda sur ton téléphone / Outlook</h2>
+      <div class="muted small">Abonne-toi une fois : les rendez-vous et les anniversaires du QG apparaissent tout seuls dans ton calendrier (mise à jour automatique, lecture seule). Garde ce lien secret.</div>
+      <input type="text" id="icalUrl" readonly style="width:100%;font-size:12px;margin-top:8px" onclick="this.select()">
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+        <a class="btn tiny" id="icalOutlook" target="_blank" rel="noopener">📧 Ajouter à Outlook</a>
+        <a class="btn tiny ghost" id="icalGoogle" target="_blank" rel="noopener">🗓️ Google Agenda</a>
+        <a class="btn tiny ghost" id="icalApple">🍎 Apple / iPhone</a>
+        <button class="btn tiny ghost" id="icalRegen">🔄 Nouveau lien</button>
+      </div>
+      <div class="muted small" id="icalInfo" style="margin-top:6px">Sinon, dans ton application agenda : « S'abonner à un calendrier » puis colle le lien ci-dessus.</div>
+    </div>
+    <div class="card parent-only" style="margin-top:14px">
       <h2>💾 Sauvegarde</h2>
       <div class="muted small">Une sauvegarde est envoyée chaque semaine par e-mail aux adresses d'alerte. Elle ne contient ni les codes ni le mot de passe SMTP.</div>
       <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
@@ -328,6 +340,8 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
         <button class="btn full" type="submit">Enregistrer et tester</button>
       </form>
       <div class="muted small" id="notifyInfo" style="margin-top:6px"></div>
+      <div class="muted small" style="margin-top:8px">📅 Chaque dimanche soir, un résumé de la semaine (menus, agenda, anniversaires) part aussi par e-mail.</div>
+      <button class="btn tiny ghost" id="digestNow" style="margin-top:6px">📨 M'envoyer le résumé maintenant</button>
     </div>
     <div class="card parent-only" style="margin-top:14px">
       <h2>🔄 Mises à jour du QG</h2>
@@ -654,8 +668,10 @@ Rayons autorisés : "${F}", "${V}", "${C}", "${E}", "${B}", "${S}". 4 à 7 ingr�
 const DOCS=["menu","courses","agenda"];
 const writing={},pending={};
 function snapData(s){if(!s)return null;if(typeof s.data==="function")return s.data();if(s.exists===false)return null;return s.data!==undefined?s.data:s}
+function menuLabels(){const o={};Object.keys(state.menu.slots||{}).forEach(k=>{const r=recipe(state.menu.slots[k]);if(r)o[k]=((r.e||"")+" "+r.n+(r.m?" · "+r.m+" min":"")).trim()});return o}
 async function save(name){
   if(!db)return;
+  if(name==="menu"&&ROLE==="parent")state.menu.labels=menuLabels();
   if(writing[name]){pending[name]=true;return}
   writing[name]=true;
   try{await db.doc("state/"+name).set(JSON.parse(JSON.stringify(state[name])))}
@@ -711,12 +727,12 @@ function start(role,kid){
     db.doc("state/"+name).onSnapshot(s=>{
       const d=snapData(s);
       if(d&&typeof d==="object"&&!writing[name])Object.assign(state[name],d);
-      if(first){first=false;loaded++;if(loaded===DOCS.length){setPill("✅ Synchronisé");if(ROLE==="parent"&&(!state.menu.weekStart||state.menu.v!==3)){generateWeekSilently();state.courses.checked={};save("menu");save("courses")}}}
+      if(first){first=false;loaded++;if(loaded===DOCS.length){setPill("✅ Synchronisé");if(ROLE==="parent"&&state.menu.weekStart&&JSON.stringify(state.menu.labels||{})!==JSON.stringify(menuLabels()))setTimeout(()=>save("menu"),600);if(ROLE==="parent"&&(!state.menu.weekStart||state.menu.v!==3)){generateWeekSilently();state.courses.checked={};save("menu");save("courses")}}}
       render();
     },err=>{if(err&&err.message!=="login")setPill("⚠️ Hors ligne","warn")});
   });
   if(role==="parent")setTimeout(()=>checkUpdate(true),2500);
-  if(role==="parent"){setTimeout(loadKids,800);setTimeout(loadNotify,900)}
+  if(role==="parent"){setTimeout(loadKids,800);setTimeout(loadNotify,900);setTimeout(loadIcal,1000)}
   if(!start._t){start._t=setInterval(poll,15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)poll()})}
 }
 $("#loginForm").onsubmit=async e=>{e.preventDefault();const code=$("#loginCode").value;$("#loginBtn").disabled=true;
@@ -1149,6 +1165,21 @@ $("#addAnniv").onsubmit=e=>{e.preventDefault();
   $("#aName").value="";$("#aDate").value="";$("#aNoYear").checked=false;save("anniv");render();toast("🎂 Anniversaire ajouté !")};
 document.addEventListener("click",e=>{const t=e.target.closest("[data-act=adel]");if(!t)return;
   const _b=snap("anniv");state.anniv.items=state.anniv.items.filter(x=>x.id!==t.dataset.id);save("anniv");render();undoToast("Anniversaire supprimé","anniv",_b)});
+
+/* ===== Abonnement calendrier + résumé (parents) ===== */
+function setIcal(u){$("#icalUrl").value=u;
+  $("#icalOutlook").href="https://outlook.live.com/calendar/0/addfromweb?url="+encodeURIComponent(u)+"&name="+encodeURIComponent("QG de la famille");
+  $("#icalGoogle").href="https://calendar.google.com/calendar/r?cid="+encodeURIComponent(u.replace(/^https:/,"webcal:"));
+  $("#icalApple").href=u.replace(/^https:/,"webcal:")}
+async function loadIcal(){if(ROLE!=="parent")return;const {status,j}=await api("api.php?action=icalkey").catch(()=>({status:0}));if(status===200)setIcal(j.url)}
+$("#icalRegen").onclick=async()=>{const b=$("#icalRegen");
+  if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Sûr ? L'ancien lien s'arrête";setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent="🔄 Nouveau lien"}},4000);return}
+  delete b.dataset.sure;b.textContent="🔄 Nouveau lien";
+  const {status,j}=await api("api.php?action=icalkey",{method:"POST",body:JSON.stringify({op:"regen"})}).catch(()=>({status:0}));
+  if(status===200){setIcal(j.url);$("#icalInfo").textContent="✅ Nouveau lien créé : réabonne-toi avec celui-ci."}};
+$("#digestNow").onclick=async()=>{const b=$("#digestNow");b.disabled=true;
+  const {status,j}=await api("api.php?action=digest",{method:"POST",body:"{}"}).catch(()=>({status:0,j:null}));b.disabled=false;
+  $("#notifyInfo").textContent=status===200?"✅ Résumé envoyé (vérifie aussi les spams).":"⚠️ "+((j&&j.message)||"Envoi impossible")};
 
 /* ===== Sauvegarde (parents) ===== */
 $("#bkMail").onclick=async()=>{const b=$("#bkMail");b.disabled=true;$("#bkInfo").textContent="Envoi…";
