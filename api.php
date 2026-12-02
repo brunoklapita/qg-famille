@@ -72,7 +72,7 @@ if ($action === 'ical') {
     if (empty($cfg['ical_key']) || !hash_equals((string)$cfg['ical_key'], $k)) { http_response_code(403); header('Content-Type: text/plain'); echo 'forbidden'; exit; }
     header('Content-Type: text/calendar; charset=utf-8');
     header('Content-Disposition: inline; filename="qg-famille.ics"');
-    header('Cache-Control: private, max-age=600');
+    header('Cache-Control: no-cache, must-revalidate');
     echo buildIcal();
     exit;
 }
@@ -338,13 +338,15 @@ function buildIcal(): string {
     $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//QG famille//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
         'X-WR-CALNAME:QG de la famille', 'X-WR-TIMEZONE:Europe/Paris', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
     $stamp = gmdate('Ymd\THis\Z');
-    $evs = readDoc('agenda')['data']['events'] ?? [];
+    $ag = readDoc('agenda'); $seq = (int)($ag['version'] ?? 0);
+    $mod = gmdate('Ymd\THis\Z', strtotime((string)($ag['updated'] ?? 'now')) ?: time());
+    $evs = $ag['data']['events'] ?? [];
     foreach (is_array($evs) ? $evs : [] as $e) {
         if (!is_array($e) || empty($e['id']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['date'] ?? ''))) continue;
         $date = $e['date']; $time = preg_match('/^\d{2}:\d{2}$/', (string)($e['time'] ?? '')) ? $e['time'] : '';
         $endDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['endDate'] ?? '')) ? $e['endDate'] : '';
         $endTime = preg_match('/^\d{2}:\d{2}$/', (string)($e['endTime'] ?? '')) ? $e['endTime'] : '';
-        $L = ['BEGIN:VEVENT', 'UID:' . $e['id'] . '@qg-famille', 'DTSTAMP:' . $stamp];
+        $L = ['BEGIN:VEVENT', 'UID:' . $e['id'] . '@qg-famille', 'DTSTAMP:' . $stamp, 'LAST-MODIFIED:' . $mod, 'SEQUENCE:' . $seq];
         if ($time === '') {
             $d0 = new DateTimeImmutable($date); $d1 = new DateTimeImmutable($endDate !== '' && $endDate >= $date ? $endDate : $date);
             $L[] = 'DTSTART;VALUE=DATE:' . $d0->format('Ymd'); $L[] = 'DTEND;VALUE=DATE:' . $d1->modify('+1 day')->format('Ymd');
