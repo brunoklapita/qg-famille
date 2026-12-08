@@ -300,6 +300,29 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
       <div class="muted small" id="installTxt">Installe le QG comme une vraie appli : une icône, plein écran, et il s'ouvre même sans réseau (en lecture).</div>
       <button class="btn full" id="installBtn" style="margin-top:10px;display:none">📲 Installer le QG</button>
     </div>
+    <div class="card" id="pushCard" style="margin-top:14px">
+      <h2>🔔 Notifications</h2>
+      <div class="muted small" id="pushTxt">Une alerte sur cet appareil (téléphone ou PC) quand il se passe quelque chose dans le QG. À régler appareil par appareil.</div>
+      <div id="pushForm" hidden style="margin-top:10px">
+        <label style="display:block;font-size:.85rem;font-weight:700">Qui utilise cet appareil ?
+          <select id="pushName" style="width:100%;margin-top:4px"></select></label>
+        <div style="margin-top:10px;display:grid;gap:8px;font-size:.92rem">
+          <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="agenda"> <span>📅 RDV ajoutés ou modifiés</span></label>
+          <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="rappel"> <span>⏰ Rappel 1 h avant un RDV</span></label>
+          <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="veille"> <span>🌙 La veille à 18 h, pour les RDV sans heure</span></label>
+          <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="anniv"> <span>🎂 Anniversaires (7 jours avant, puis le jour J)</span></label>
+          <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="courses"> <span>🛒 Courses ajoutées par les autres</span></label>
+          <label class="parent-only" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="noel"> <span>🎅 Un enfant modifie sa liste au Père Noël</span></label>
+          <label class="parent-only" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="discret"> <span>🤫 Texte discret pour Noël (sans nom ni cadeau)</span></label>
+          <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="maison"> <span>🏠 Entretien de la maison à faire</span></label>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+        <button class="btn full" id="pushOn">🔔 Activer sur cet appareil</button>
+        <button class="btn tiny ghost" id="pushTest" hidden>Envoyer un test</button>
+        <button class="btn tiny ghost" id="pushOff" hidden>Désactiver ici</button>
+      </div>
+    </div>
     <div class="card parent-only" style="margin-top:14px">
       <h2>📆 Agenda sur ton téléphone / Outlook</h2>
       <div class="muted small">Abonne-toi une fois : les rendez-vous et les anniversaires du QG apparaissent tout seuls dans ton calendrier (mise à jour automatique, lecture seule). Garde ce lien secret.</div>
@@ -455,7 +478,7 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
       </form>
       <div class="muted small" style="margin-top:8px">Tu reçois un e-mail 7 jours avant, puis le jour J (si les alertes e-mail sont activées).</div>
       <details style="margin-top:8px"><summary class="small">⏰ Recevoir les rappels même si personne n'ouvre le QG</summary>
-        <div class="muted small" style="margin:6px 0">Sans réglage, le rappel part à la première ouverture du QG. Pour qu'il parte tout seul chaque matin, crée une <b>tâche planifiée (CRON)</b> chez OVH : Hébergements → ton hébergement → <b>Tâches planifiées</b> → commande <code>cron.php</code> (à la racine du dossier du QG), tous les jours à 8h.<br>Ou, avec un service de cron externe, appelle cette adresse chaque jour (garde-la secrète) :</div>
+        <div class="muted small" style="margin:6px 0">Sans réglage, le rappel part à la première ouverture du QG. Pour qu'il parte tout seul chaque matin, crée une <b>tâche planifiée (CRON)</b> chez OVH : Hébergements → ton hébergement → <b>Tâches planifiées</b> → commande <code>cron.php</code> (à la racine du dossier du QG), tous les jours à 8h et 18h (pour les <b>notifications</b> « 1 h avant un RDV », toutes les 15 minutes).<br>Ou, avec un service de cron externe, appelle cette adresse chaque jour (garde-la secrète) :</div>
         <input type="text" id="cronUrl" readonly style="width:100%;font-size:12px" onclick="this.select()">
       </details>
     </div>
@@ -683,7 +706,8 @@ function setPill(t,cls){const p=$("#syncPill");const ok=t.startsWith("✅");p.te
 
 /* ===== Stockage auto-hébergé (api.php) : imite l'interface db utilisée plus haut ===== */
 let ROLE=null,KID=null;const VERS={},SUBS={};
-async function api(url,opts={}){const r=await fetch(url,{credentials:"same-origin",...opts,headers:{"X-QG":"1",...(opts.body?{"Content-Type":"application/json"}:{}),...(opts.headers||{})}});
+let PUSHDEV="";
+async function api(url,opts={}){const r=await fetch(url,{credentials:"same-origin",...opts,headers:{"X-QG":"1",...(PUSHDEV?{"X-QG-Dev":PUSHDEV}:{}),...(opts.body?{"Content-Type":"application/json"}:{}),...(opts.headers||{})}});
   let j=null;try{j=await r.json()}catch(e){}return {status:r.status,j}}
 let OFFLINE=false;
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -720,7 +744,7 @@ async function boot(){
 }
 function start(role,kid){
   ROLE=role;KID=kid||null;if(!OFFLINE)lsSet("qg:me",{role,kid:KID});document.body.classList.remove("locked");document.body.classList.toggle("kid",role==="enfant");
-  db=apiDb;sample=null;
+  db=apiDb;sample=null;PUSHDEV=lsGet("qg:pushdev")||"";setTimeout(initPush,1100);
   let loaded=0;
   DOCS.forEach(name=>{
     let first=true;
@@ -1219,6 +1243,60 @@ $("#notifyForm").onsubmit=async e=>{e.preventDefault();
   fillNotify(j);
   if(j.tested){if(j.sent){$("#notifyInfo").textContent+=" Mail de test envoyé, regarde ta boîte (et les spams).";toast("📧 Mail de test envoyé")}else{$("#notifyInfo").textContent="⚠️ Enregistré, mais l'envoi a échoué : "+(j.error||"erreur inconnue");toast("⚠️ Envoi du test échoué")}}
   else toast("Alertes coupées")};
+
+/* ===== Notifications push ===== */
+const PUSH_OK="serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+const b64uToU8=s=>{const p="=".repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+async function devIdOf(ep){const h=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ep));return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,"0")).join("")}
+const ppBoxes=()=>[...document.querySelectorAll("[data-pp]")];
+function ppRead(){const o={};ppBoxes().forEach(c=>o[c.dataset.pp]=c.checked);return o}
+function ppFill(p){ppBoxes().forEach(c=>c.checked=!!(p&&p[c.dataset.pp]))}
+function pushView(on,txt){
+  $("#pushForm").hidden=!on;$("#pushTest").hidden=!on;$("#pushOff").hidden=!on;$("#pushOn").hidden=on;
+  if(txt)$("#pushTxt").textContent=txt}
+async function initPush(){
+  const sel=$("#pushName");if(!sel)return;
+  const names=ROLE==="enfant"?[KID||"?"]:people();
+  sel.innerHTML=names.map(n=>`<option>${esc(n)}</option>`).join("");sel.disabled=ROLE==="enfant";
+  const saved=lsGet("qg:pushname");if(ROLE!=="enfant"&&saved&&names.includes(saved))sel.value=saved;
+  if(!PUSH_OK){const ios=/iphone|ipad/i.test(navigator.userAgent);
+    pushView(false,ios?"Sur iPhone / iPad : ajoute d'abord le QG à l'écran d'accueil (Partager → Sur l'écran d'accueil), puis rouvre-le depuis l'icône. Il faut iOS 16.4 ou plus.":"Ce navigateur ne sait pas recevoir de notifications.");
+    $("#pushOn").hidden=true;return}
+  if(Notification.permission==="denied"){pushView(false,"Les notifications sont bloquées pour ce site dans ton navigateur : autorise-les dans les réglages du site (le cadenas à côté de l'adresse), puis reviens ici.");$("#pushOn").hidden=true;return}
+  try{
+    const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+    if(!sub){PUSHDEV="";lsSet("qg:pushdev","");pushView(false);return}
+    PUSHDEV=await devIdOf(sub.endpoint);lsSet("qg:pushdev",PUSHDEV);
+    const {status,j}=await api("api.php?action=push_cfg&id="+PUSHDEV);
+    if(status===200&&j.sub){ppFill(j.sub.prefs);if(ROLE!=="enfant"&&j.sub.name&&names.includes(j.sub.name))sel.value=j.sub.name;pushView(true,"Notifications actives sur cet appareil ✅")}
+    else pushView(false)}
+  catch(e){pushView(false)}}
+async function pushSaveSettings(){
+  if(!PUSHDEV)return;
+  const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(!sub)return;
+  const name=$("#pushName").value;if(ROLE!=="enfant")lsSet("qg:pushname",name);
+  const {status}=await api("api.php?action=push_sub",{method:"POST",body:JSON.stringify({endpoint:sub.endpoint,name,prefs:ppRead()})}).catch(()=>({status:0}));
+  toast(status===200?"✅ Réglages enregistrés":"❌ Réglages non enregistrés")}
+$("#pushOn").onclick=async()=>{
+  try{
+    if(await Notification.requestPermission()!=="granted"){toast("🔕 Autorisation refusée");initPush();return}
+    const {status,j}=await api("api.php?action=push_cfg");
+    if(status!==200){toast("❌ "+((j&&j.message)||"Erreur du serveur"));return}
+    const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uToU8(j.pub)});
+    const name=$("#pushName").value;if(ROLE!=="enfant")lsSet("qg:pushname",name);
+    const r=await api("api.php?action=push_sub",{method:"POST",body:JSON.stringify({endpoint:sub.endpoint,name,prefs:j.defaults})});
+    if(r.status!==200){toast("❌ "+((r.j&&r.j.message)||"Abonnement refusé"));return}
+    PUSHDEV=r.j.id;lsSet("qg:pushdev",PUSHDEV);ppFill(j.defaults);pushView(true,"Notifications actives sur cet appareil ✅");
+    await api("api.php?action=push_test",{method:"POST",body:JSON.stringify({id:PUSHDEV})});toast("🔔 Activé : un test arrive")}
+  catch(e){toast("❌ Impossible d'activer les notifications");console.warn(e)}};
+$("#pushTest").onclick=async()=>{const {status,j}=await api("api.php?action=push_test",{method:"POST",body:JSON.stringify({id:PUSHDEV})}).catch(()=>({status:0}));
+  toast(status===200?"🔔 Test envoyé":"❌ "+((j&&j.message)||"Test impossible"))};
+$("#pushOff").onclick=async()=>{
+  try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+    await api("api.php?action=push_unsub",{method:"POST",body:JSON.stringify({id:PUSHDEV})});if(sub)await sub.unsubscribe()}catch(e){}
+  PUSHDEV="";lsSet("qg:pushdev","");pushView(false,"Notifications coupées sur cet appareil.");toast("🔕 Désactivé")};
+let _ppT;$("#pushCard").addEventListener("change",e=>{if(e.target.matches("[data-pp],#pushName")){clearTimeout(_ppT);_ppT=setTimeout(pushSaveSettings,400)}});
 
 /* ===== Agenda : formulaire repliable ===== */
 function openEvForm(open){$("#evFormWrap").classList.toggle("open",open);$("#evToggle").textContent=open?"✕ Fermer":"＋ Nouvel événement";if(open)setTimeout(()=>$("#evTitle").focus(),50)}

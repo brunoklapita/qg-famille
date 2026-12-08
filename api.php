@@ -54,6 +54,8 @@ function readDoc(string $doc): array {
     return is_array($j) ? $j : ['version' => 0, 'data' => null];
 }
 
+require __DIR__ . '/push.php';
+
 $cfg = config();
 if ($cfg === null) out(503, ['error' => 'not_configured', 'message' => "Ouvre setup.php pour choisir les codes."]);
 
@@ -62,7 +64,9 @@ $action = $_GET['action'] ?? '';
 if ($action === 'cron') {
     $okKey = isset($_GET['key']) && !empty($cfg['cron_key']) && hash_equals((string)$cfg['cron_key'], (string)$_GET['key']);
     if (PHP_SAPI !== 'cli' && !$okKey) out(403, ['error' => 'forbidden']);
-    try { runDaily($cfg, true); } catch (Throwable $e) { out(500, ['error' => 'cron']); }
+    try { runDaily($cfg, true); } catch (Throwable $e) { if (PHP_SAPI === 'cli') { fwrite(STDERR, "cron: " . $e->getMessage() . "\n"); exit(1); } out(500, ['error' => 'cron']); }
+    try { pushScheduled(); } catch (Throwable $e) { if (PHP_SAPI === 'cli') { fwrite(STDERR, "push: " . $e->getMessage() . "\n"); exit(1); } }
+    if (PHP_SAPI === 'cli') exit(0);   // silencieux : OVH n'envoie un e-mail qu'en cas de problème
     out(200, ['ok' => true, 'at' => date('c')]);
 }
 
@@ -575,6 +579,70 @@ if ($action === 'restore' && $method === 'POST') {
     out(200, ['restored' => array_keys($todo)]);
 }
 
+/* --- Notifications push (chaque appareil s'abonne lui-même) --- */
+function outThen(array $payload, callable $after): void {   // répond tout de suite, envoie les push ensuite
+    ignore_user_abort(true); @set_time_limit(40);
+    $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
+    http_response_code(200);
+    header('Content-Length: ' . strlen($body)); header('Connection: close');
+    echo $body;
+    while (ob_get_level()) @ob_end_flush();
+    flush();
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    try { $after(); } catch (Throwable $e) {}
+    exit;
+}
+if (strncmp($action, 'push_', 5) === 0) {
+    if (!$role) out(401, ['error' => 'login']);
+    $b = $method === 'POST' ? json_decode((string)file_get_contents('php://input'), true) : [];
+    if (!is_array($b)) $b = [];
+    $mine = fn(array $s) => ($s['role'] ?? '') === $role && ($role !== 'enfant' || ($s['kid'] ?? null) === $kid);
+    if ($action === 'push_cfg' && $method === 'GET') {
+        $id = preg_replace('/[^a-f0-9]/', '', (string)($_GET['id'] ?? ''));
+        $res = pushState(function (&$st) use ($id, $mine) {
+            $v = pushVapid($st); if (!$v) return null;
+            $s = ($id !== '' && isset($st['subs'][$id]) && $mine($st['subs'][$id])) ? $st['subs'][$id] : null;
+            return ['pub' => $v[1], 'sub' => $s ? ['name' => $s['name'] ?? '', 'prefs' => $s['prefs'] ?? []] : null];
+        });
+        if (!$res) out(500, ['error' => 'vapid', 'message' => "Le serveur n'a pas pu créer ses clés de notification (extension OpenSSL ?)."]);
+        $res['defaults'] = pushDefaultPrefs($role);
+        out(200, $res);
+    }
+    if ($action === 'push_sub' && $method === 'POST') {       // abonnement ou mise à jour des réglages
+        $ep = (string)($b['endpoint'] ?? '');
+        if (!pushEndpointOk($ep)) out(400, ['error' => 'bad_endpoint', 'message' => "Adresse de notification refusée."]);
+        $name = $role === 'enfant' ? (string)$kid : trim(mb_substr(preg_replace('/[\x00-\x1f<>]/u', '', (string)($b['name'] ?? '')), 0, 40));
+        $id = pushDevId($ep);
+        $prefs = pushCleanPrefs($b['prefs'] ?? pushDefaultPrefs($role), $role);
+        pushState(function (&$st) use ($id, $ep, $role, $kid, $name, $prefs) {
+            $old = $st['subs'][$id] ?? [];
+            $st['subs'][$id] = ['endpoint' => $ep, 'role' => $role, 'kid' => $role === 'enfant' ? $kid : null, 'name' => $name, 'prefs' => $prefs, 'created' => $old['created'] ?? time(), 'q' => $old['q'] ?? []];
+        });
+        out(200, ['id' => $id]);
+    }
+    if ($action === 'push_unsub' && $method === 'POST') {
+        $id = preg_replace('/[^a-f0-9]/', '', (string)($b['id'] ?? ''));
+        pushState(function (&$st) use ($id, $mine) { if (isset($st['subs'][$id]) && $mine($st['subs'][$id])) unset($st['subs'][$id]); });
+        out(200, ['ok' => true]);
+    }
+    if ($action === 'push_test' && $method === 'POST') {
+        $id = preg_replace('/[^a-f0-9]/', '', (string)($b['id'] ?? ''));
+        $ok = pushState(function (&$st) use ($id, $mine) { return isset($st['subs'][$id]) && $mine($st['subs'][$id]); });
+        if (!$ok) out(404, ['error' => 'unknown_sub', 'message' => "Cet appareil n'est pas (ou plus) abonné."]);
+        outThen(['ok' => true], fn() => pushDispatch([[$id, ['t' => '🔔 Notifications activées', 'b' => 'Ça marche ! Tu recevras les alertes du QG ici.', 'tag' => 'qg-test']]]));
+    }
+    if ($action === 'push_pull' && $method === 'POST') {       // appelé par le service worker : un message par réveil
+        $id = preg_replace('/[^a-f0-9]/', '', (string)($b['id'] ?? ''));
+        $msg = pushState(function (&$st) use ($id, $mine) {
+            if (!isset($st['subs'][$id]) || !$mine($st['subs'][$id])) return null;
+            $q = $st['subs'][$id]['q'] ?? []; $m = array_shift($q); $st['subs'][$id]['q'] = $q;
+            return $m ? ['t' => $m['t'], 'b' => $m['b'], 'tag' => $m['tag'] ?? ''] : null;
+        });
+        out(200, ['msg' => $msg]);
+    }
+    out(404, ['error' => 'unknown_action']);
+}
+
 /* --- Alertes e-mail (parents uniquement) --- */
 if ($action === 'notify') {
     if ($role !== 'parent') out(403, ['error' => 'forbidden']);
@@ -754,6 +822,8 @@ if ($method === 'POST') {
             foreach ($dests as $d) notifyMail($d, $who . ' a ajouté du nouveau dans le QG', $txt, $e, $html);
         }
     }
-    out(200, ['version' => $next['version']]);
+    $dev = preg_replace('/[^a-f0-9]/', '', (string)($_SERVER['HTTP_X_QG_DEV'] ?? ''));
+    $oldData = is_array($cur['data']) ? $cur['data'] : [];
+    outThen(['version' => $next['version']], fn() => pushAfterSave($doc, $oldData, $data, (string)$role, $kid, $dev));
 }
 out(405, ['error' => 'method']);

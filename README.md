@@ -38,6 +38,14 @@ Dans Safari ou Chrome : menu **Partager** ou **⋮**, puis **« Sur l'écran d'a
 - Le zip d'installation contient déjà les menus de la semaine du 23 novembre (calés sur ton planning Cookidoo). Le dépôt GitHub, lui, ne contient aucune donnée.
 - Le bouton ✨ « idée de Claude » n'existe pas dans cette version : il fonctionne seulement dans la version claude.ai.
 
+## 🔔 Notifications (téléphone et PC)
+
+Dans **✨ Plus → 🔔 Notifications**, chaque appareil s'abonne lui-même, choisit son prénom et ses alertes : RDV ajoutés ou modifiés, rappel 1 h avant, veille à 18 h (RDV sans heure), anniversaires (J-7 puis J), courses ajoutées par les autres, envies de Noël des enfants (parents seulement, texte discret possible) et entretien de la maison.
+
+- Aucune bibliothèque : le serveur envoie un *push vide* signé (VAPID) et le service worker vient chercher le message sur `api.php` avec la session de l'appareil. Les clés et les abonnements sont dans `data/push.json` (protégé comme `config.json`).
+- **iPhone / iPad** : il faut d'abord ajouter le QG à l'écran d'accueil (iOS 16.4 minimum). Android et ordinateurs : directement depuis le navigateur.
+- Les rappels programmés viennent du **cron** (`cron.php`). Pour le rappel « 1 h avant », lance-le **toutes les 15 minutes** (`*/15 * * * *`). `cron.php` est silencieux : OVH n'envoie un e-mail qu'en cas d'erreur.
+
 ## 🚀 Installation par Git chez OVH (recommandé : zéro FTP)
 
 OVH sait déployer directement depuis GitHub, et chaque modification envoyée sur `main` arrive toute seule sur le site.
