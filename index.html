@@ -195,14 +195,20 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
   <!-- ACCUEIL -->
   <section class="view on" id="v-home">
     <div class="card">
-      <h2>🍽️ <span id="homeMealTitle">Ce soir, on mange…</span></h2>
-      <div id="homeMeal"></div>
-    </div>
-    <div class="card">
       <div class="row"><h2 style="margin:0">📅 À venir</h2><span class="spacer"></span><button class="btn tiny ghost" data-go="agenda" data-newev="1">＋ Ajouter</button></div>
       <div id="homeAgenda" style="margin-top:8px"></div>
     </div>
-    <div>
+    <div class="grid" id="homeExtra" style="margin:14px 0"></div>
+    <div class="card weather">
+      <h2>🌦️ Météo</h2>
+      <div class="muted small">Le raccourci vers les pros de la météo :</div>
+      <a href="https://meteofrance.com" target="_blank" rel="noopener">☀️ <span>Ouvrir Météo-France<br><span class="muted small">Tape « Avy » ou « Pons » pour la prévision locale</span></span></a>
+          </div>
+    <div class="card">
+      <h2>🍽️ <span id="homeMealTitle">Ce soir, on mange…</span></h2>
+      <div id="homeMeal"></div>
+    </div>
+    <div style="margin-top:14px">
       <div class="card">
         <h2>🛒 Courses</h2>
         <div class="big" id="homeShopCount">–</div>
@@ -211,12 +217,6 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
         <div class="row" style="margin-top:10px"><button class="btn tiny ghost" data-go="courses">Voir la liste</button></div>
       </div>
     </div>
-    <div class="grid" id="homeExtra" style="margin:14px 0"></div>
-    <div class="card weather">
-      <h2>🌦️ Météo</h2>
-      <div class="muted small">Le raccourci vers les pros de la météo :</div>
-      <a href="https://meteofrance.com" target="_blank" rel="noopener">☀️ <span>Ouvrir Météo-France<br><span class="muted small">Tape « Avy » ou « Pons » pour la prévision locale</span></span></a>
-          </div>
   </section>
 
   <!-- MENUS -->
