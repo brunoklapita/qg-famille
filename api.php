@@ -368,6 +368,11 @@ function buildIcal(): string {
         $desc = []; if (!empty($e['who']) && is_string($e['who'])) $desc[] = 'Pour : ' . $e['who'];
         foreach (['place' => 'Lieu', 'note' => 'Note'] as $k => $lab) if (!empty($e[$k]) && is_string($e[$k])) $desc[] = "$lab : " . $e[$k];
         if ($desc) $L[] = 'DESCRIPTION:' . icalEsc(implode("\n", $desc));
+        // Alertes du calendrier : 15 min avant et à l'heure (rdv avec heure) ; 8 h le jour même (journée entière)
+        $alarms = $time !== '' ? ['-PT15M' => 'Dans 15 minutes', 'PT0S' => 'Maintenant'] : ['PT8H' => "Aujourd'hui"];
+        foreach ($alarms as $trg => $lab) {
+            foreach (['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' . icalEsc($lab . ' : ' . mb_substr((string)($e['title'] ?? 'Rendez-vous'), 0, 80)), 'TRIGGER:' . $trg, 'END:VALARM'] as $l) $L[] = $l;
+        }
         $L[] = 'END:VEVENT';
         foreach ($L as $l) $lines[] = $l;
     }

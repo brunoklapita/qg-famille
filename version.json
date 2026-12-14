@@ -1,1 +1,1 @@
-{"version": "1.20.2", "date": "2026-12-14", "notes": "Correctif du cron : le résumé du lundi et les rappels ne plantent plus."}
+{"version": "1.20.3", "date": "2026-12-14", "notes": "Calendrier : alertes 15 min avant et à l heure des rendez-vous."}
