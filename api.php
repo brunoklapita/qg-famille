@@ -16,6 +16,15 @@ const MAX_BODY  = 512 * 1024;           // 512 Ko par document
 const SESSION_DAYS = 180;               // reste connecté 6 mois sur un appareil
 const MAX_ATTEMPTS = 10;                // essais de code…
 const ATTEMPT_WINDOW = 900;             // …par tranche de 15 minutes et par IP
+// Constantes utilisées par le cron (qui s'exécute avant la fin du fichier) : déclarées ici, en haut.
+const NO_ALERT_DOCS = ['menu', 'courses'];
+const DOC_LABEL = ['courses' => '🛒 Courses', 'agenda' => '📅 Agenda', 'sorties' => '🗺️ Sorties', 'voeux' => '🎅 Envies du Père Noël', 'noel' => '🎁 Coin Noël', 'stock' => '🧊 Congélo et placards', 'maison' => '🏠 Carnet de la maison', 'anniv' => '🎂 Anniversaires'];
+const FIELD_LABEL = ['date' => 'Date', 'endDate' => "Jusqu'au", 'time' => 'Heure', 'endTime' => 'Fin', 'who' => 'Pour', 'pour' => 'Pour', 'place' => 'Lieu', 'lieu' => 'Lieu',
+    'type' => 'Type', 'qty' => 'Quantité', 'zone' => 'Rangement', 'prix' => 'Prix', 'lien' => 'Lien', 'every' => 'Tous les (jours)', 'last' => 'Dernier passage',
+    'job' => 'Métier', 'tel' => 'Téléphone', 'note' => 'Note', 'idee' => 'Idée', 'statut' => 'Statut'];
+const TITLE_KEYS = ['title', 'titre', 'name', 'idee'];
+const LIST_LABEL = ['events' => 'Rendez-vous', 'items' => 'Éléments', 'gifts' => 'Idées cadeaux', 'tasks' => 'Tâches', 'contacts' => 'Contacts'];
+const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -64,7 +73,7 @@ $action = $_GET['action'] ?? '';
 if ($action === 'cron') {
     $okKey = isset($_GET['key']) && !empty($cfg['cron_key']) && hash_equals((string)$cfg['cron_key'], (string)$_GET['key']);
     if (PHP_SAPI !== 'cli' && !$okKey) out(403, ['error' => 'forbidden']);
-    try { runDaily($cfg, true); } catch (Throwable $e) { if (PHP_SAPI === 'cli') { fwrite(STDERR, "cron: " . $e->getMessage() . "\n"); exit(1); } out(500, ['error' => 'cron']); }
+    try { runDaily($cfg, true); } catch (Throwable $e) { if (PHP_SAPI === 'cli') { fwrite(STDERR, "cron: " . $e->getMessage() . "\n"); exit(1); } out(500, ['error' => 'cron', 'detail' => $e->getMessage(), 'at' => basename($e->getFile()) . ':' . $e->getLine()]); }
     try { pushScheduled(); } catch (Throwable $e) { if (PHP_SAPI === 'cli') { fwrite(STDERR, "push: " . $e->getMessage() . "\n"); exit(1); } }
     if (PHP_SAPI === 'cli') exit(0);   // silencieux : OVH n'envoie un e-mail qu'en cas de problème
     out(200, ['ok' => true, 'at' => date('c')]);
@@ -211,17 +220,10 @@ function notifyMail(string $to, string $subject, string $body, ?string &$err = n
     if (!$ok) $err = 'mail() du serveur a échoué';
     return $ok;
 }
-const NO_ALERT_DOCS = ['menu', 'courses'];
-const DOC_LABEL = ['courses' => '🛒 Courses', 'agenda' => '📅 Agenda', 'sorties' => '🗺️ Sorties', 'voeux' => '🎅 Envies du Père Noël', 'noel' => '🎁 Coin Noël', 'stock' => '🧊 Congélo et placards', 'maison' => '🏠 Carnet de la maison', 'anniv' => '🎂 Anniversaires'];
 function notifyList(array $cfg): array {
     $l = $cfg['notify_emails'] ?? (empty($cfg['notify_email']) ? [] : [$cfg['notify_email']]);
     return array_values(array_filter(array_map('strval', (array)$l)));
 }
-const FIELD_LABEL = ['date' => 'Date', 'endDate' => "Jusqu'au", 'time' => 'Heure', 'endTime' => 'Fin', 'who' => 'Pour', 'pour' => 'Pour', 'place' => 'Lieu', 'lieu' => 'Lieu',
-    'type' => 'Type', 'qty' => 'Quantité', 'zone' => 'Rangement', 'prix' => 'Prix', 'lien' => 'Lien', 'every' => 'Tous les (jours)', 'last' => 'Dernier passage',
-    'job' => 'Métier', 'tel' => 'Téléphone', 'note' => 'Note', 'idee' => 'Idée', 'statut' => 'Statut'];
-const TITLE_KEYS = ['title', 'titre', 'name', 'idee'];
-const LIST_LABEL = ['events' => 'Rendez-vous', 'items' => 'Éléments', 'gifts' => 'Idées cadeaux', 'tasks' => 'Tâches', 'contacts' => 'Contacts'];
 function fmtVal(string $k, $v): string {
     if (is_bool($v) || $v === '' || $v === null || is_array($v)) return '';
     $v = (string)$v;
@@ -383,7 +385,6 @@ function buildIcal(): string {
 }
 
 /* --- Résumé de la semaine (dimanche soir) --- */
-const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 function digestRow(string $l, string $r): string { return '<tr><td style="padding:4px 12px 4px 0;color:#7a8791;font-size:13px;white-space:nowrap;vertical-align:top">' . h($l) . '</td><td style="padding:4px 0;color:#1d2a33;font-size:14px">' . h($r) . '</td></tr>'; }
 function digestBlock(string $title, string $rows): string { return '<div style="background:#f4f8fa;border-left:4px solid #5db3c9;border-radius:8px;padding:12px 14px;margin:0 0 12px"><div style="font-size:16px;font-weight:bold;color:#1d2a33;margin-bottom:4px">' . h($title) . '</div><table role="presentation" cellpadding="0" cellspacing="0">' . $rows . '</table></div>'; }
 function buildDigest(DateTimeImmutable $mon): array {   // [texte, html]

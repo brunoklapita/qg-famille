@@ -1,1 +1,1 @@
-{"version": "1.20.1", "date": "2026-12-08", "notes": "Accueil : le menu du soir et les courses passent en bas de page."}
+{"version": "1.20.2", "date": "2026-12-14", "notes": "Correctif du cron : le résumé du lundi et les rappels ne plantent plus."}
