@@ -478,7 +478,7 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
       </form>
       <div class="muted small" style="margin-top:8px">Tu reçois un e-mail 7 jours avant, puis le jour J (si les alertes e-mail sont activées).</div>
       <details style="margin-top:8px"><summary class="small">⏰ Recevoir les rappels même si personne n'ouvre le QG</summary>
-        <div class="muted small" style="margin:6px 0">Sans réglage, le rappel part à la première ouverture du QG. Pour qu'il parte tout seul chaque matin, crée une <b>tâche planifiée (CRON)</b> chez OVH : Hébergements → ton hébergement → <b>Tâches planifiées</b> → commande <code>cron.php</code> (à la racine du dossier du QG), tous les jours à 8h et 18h (pour les <b>notifications</b> « 1 h avant un RDV », toutes les 15 minutes).<br>Ou, avec un service de cron externe, appelle cette adresse chaque jour (garde-la secrète) :</div>
+        <div class="muted small" style="margin:6px 0">Sans réglage, le rappel part à la première ouverture du QG. Pour qu'il parte tout seul chaque matin, crée une <b>tâche planifiée (CRON)</b> chez OVH : Hébergements → ton hébergement → <b>Tâches planifiées</b> → commande <code>dossier-du-QG/cron.php</code>, langage PHP 8.x, <b>toutes les heures</b> (<code>0 * * * *</code>, le maximum accepté par OVH). Cela suffit aussi pour les <b>notifications</b> avant un RDV.<br>Pour des rappels plus précis, un service de cron externe peut appeler cette adresse plus souvent (garde-la secrète) :</div>
         <input type="text" id="cronUrl" readonly style="width:100%;font-size:12px" onclick="this.select()">
       </details>
     </div>
