@@ -298,6 +298,11 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
     <div class="card"><h2>📅 À venir</h2><div id="runList"></div></div>
     <div class="card" id="runRecCard" hidden><h2>🏆 Records</h2><div id="runRec"></div><div class="muted small" style="margin-top:8px">Sur route seulement : 5, 10, 15 et 20 km, semi et marathon. Les trails, les cross et les parcours de 300 m D+ ou plus ne comptent pas.</div></div>
     <div class="card" id="runPastCard" hidden><h2>🏅 Déjà courues</h2><div id="runPast"></div></div>
+    <div class="card parent-only"><details id="runImp"><summary style="font-weight:800;min-height:40px;cursor:pointer">📥 Importer une liste de courses</summary>
+      <div class="muted small" style="margin:6px 0">Une course par ligne : <b>date ; nom ; km ; D+ ; chrono ; place ; lieu ; qui</b>. Laisse vide ce que tu ne connais pas.</div>
+      <textarea id="runImpTxt" rows="7" aria-label="Liste de courses à importer" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;background:var(--bg);color:var(--ink);border:1.5px solid var(--line);border-radius:12px;padding:9px 11px" placeholder="2026-12-13 ; 5 km de Royan ; 5 ; 46 ; 24'09 ; 35 ; Royan ; Bruno"></textarea>
+      <button type="button" class="btn tiny ghost" id="runImpCheck" style="margin-top:8px">🔎 Vérifier</button>
+      <div id="runImpOut"></div></details></div>
   </section>
   <section class="view" id="v-plus">
     <div class="card"><h2>✨ Le reste du QG</h2><div class="muted small">Tout ce qui fait tourner la maison, à part les assiettes.</div></div>
@@ -1264,6 +1269,27 @@ function renderRun(){
   const guess=evs.filter(e=>e.kind===undefined&&RUN_RE.test(e.title||"")).sort(by);
   $("#runGuessCard").hidden=!guess.length;
   $("#runGuess").innerHTML=guess.map(e=>`<div class="ev"><div class="what"><div style="font-weight:800">${esc(e.title)}</div><div class="who">${esc(shortDay(e.date))}</div></div><button class="btn tiny" data-torun="${esc(e.id)}">🏃 Oui</button><button class="btn tiny ghost" data-notrun="${esc(e.id)}">Non</button></div>`).join("")}
+/* Import : une course par ligne. Une course déjà notée (même jour, même personne) est complétée, pas doublée. */
+function parseRuns(txt){return txt.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(line=>{
+  const c=line.split(";").map(x=>x.trim()),num=v=>Math.max(0,parseFloat(String(v||"").replace(",","."))||0)||"";
+  const fr=(c[0]||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/),date=fr?`${fr[3]}-${fr[2].padStart(2,"0")}-${fr[1].padStart(2,"0")}`:c[0];
+  const okDate=/^\d{4}-\d{2}-\d{2}$/.test(date)&&ymd(parseYmd(date))===date,sec=parseChrono(c[4]);
+  if(!okDate)return{line,err:"date illisible"};if(!c[1])return{line,err:"nom manquant"};if(sec===null)return{line,err:"chrono illisible"};
+  const who=(c[7]||"Toute la famille").slice(0,60);
+  const data={title:c[1].slice(0,100),date,kind:"run",km:num(c[2]),dplus:num(c[3]),sec:sec||"",rank:num(c[5]),place:(c[6]||"").slice(0,80),who,whos:people().includes(who)?[who]:[]};
+  const same=state.agenda.events.find(e=>e.date===date&&(isRun(e)||RUN_RE.test(e.title||""))&&(e.who===who||(e.whos||[]).includes(who)||e.who==="Toute la famille"));
+  return{data,same}})}
+$("#runImpTxt").addEventListener("input",()=>{$("#runImpOut").innerHTML=""});
+$("#runImpCheck").onclick=()=>{const r=parseRuns($("#runImpTxt").value),bad=r.filter(x=>x.err).length,out=$("#runImpOut");
+  if(!r.length){out.innerHTML='<div class="empty">Colle d\'abord ta liste.</div>';return}
+  out.innerHTML=r.map(x=>x.err?`<div class="ev"><div class="what"><div style="color:var(--coral);font-weight:800">⚠️ ${esc(x.err)}</div><div class="who">${esc(x.line)}</div></div></div>`:
+    `<div class="ev"><div class="what"><div style="font-weight:800">${esc(x.data.title)}</div><div class="who">${[esc(parseYmd(x.data.date).toLocaleDateString("fr-FR")),runFacts(x.data),x.data.sec?"⏱️ "+fmtChrono(x.data.sec):"",esc(x.data.who)].filter(Boolean).join(" · ")}</div>${x.same?`<div class="small" style="color:var(--sea);font-weight:700">↻ complète « ${esc(x.same.title)} »</div>`:""}</div></div>`).join("")+
+    (bad?`<div class="small" style="color:var(--coral);font-weight:800;margin-top:8px">Corrige ${bad>1?"les lignes signalées":"la ligne signalée"} avant d'importer.</div>`:`<button type="button" class="btn" id="runImpGo" style="width:100%;margin-top:8px">✅ Importer ${r.length} course${r.length>1?"s":""}</button>`)};
+$("#runImpOut").addEventListener("click",e=>{if(e.target.id!=="runImpGo")return;
+  const r=parseRuns($("#runImpTxt").value);if(!r.length||r.some(x=>x.err))return;const before=snap("agenda");
+  r.forEach(({data,same})=>{if(same)Object.keys(data).forEach(k=>{if(data[k]!==""&&!(Array.isArray(data[k])&&!data[k].length))same[k]=data[k]});
+    else state.agenda.events.push(Object.assign({id:uid(),time:"",endDate:"",endTime:"",lien:""},data))});
+  $("#runImpTxt").value="";$("#runImpOut").innerHTML="";$("#runImp").open=false;save("agenda");render();window.scrollTo({top:0,behavior:"smooth"});undoToast(`${r.length} course${r.length>1?"s":""} importée${r.length>1?"s":""}`,"agenda",before)});
 const baseRender4=render;render=function(){baseRender4();renderRun()};
 document.addEventListener("click",e=>{
   if(e.target.closest("[data-newrun]")){resetEvForm();kindTouched=true;setKind("run");go("agenda");openEvForm(true);return}

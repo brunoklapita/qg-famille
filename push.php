@@ -177,6 +177,7 @@ function pushAfterSave(string $doc, array $old, array $new, string $role, ?strin
         $evs = [];
         foreach (($new['events'] ?? []) as $e) {
             if (!is_array($e) || !isset($e['id'])) continue;
+            if (max((string)($e['date'] ?? ''), (string)($e['endDate'] ?? '')) < date('Y-m-d')) continue;   // déjà passé (anciennes courses…) : inutile de faire sonner les téléphones
             if (!isset($had[$e['id']])) { $evs[] = ['n', $e]; continue; }
             foreach (['title', 'date', 'time', 'endDate', 'endTime', 'who', 'place'] as $k) if (($had[$e['id']][$k] ?? '') !== ($e[$k] ?? '')) { $evs[] = ['m', $e]; break; }
         }
