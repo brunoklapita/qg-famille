@@ -48,7 +48,7 @@ Un appareil reste connecté 6 mois. Le 🔒 en haut à droite déconnecte.
 
 ## 🏃 Course à pied
 
-Dans l'agenda, choisis **🏃 Course à pied** au lieu de **📅 Rendez-vous** : la course apparaît aussi dans l'onglet **Running**, avec distance, dénivelé et lieu. C'est le même événement : le modifier ou le supprimer d'un côté le change de l'autre.
+Dans l'agenda, choisis **🏃 Course à pied** au lieu de **📅 Rendez-vous** : la course apparaît aussi dans l'onglet **Running**, avec distance, dénivelé et lieu. C'est le même événement : le modifier ou le supprimer d'un côté le change de l'autre. Une fois la course passée, note le chrono et la place avec ✏️ : l'allure et les records sur route se calculent tout seuls.
 
 ## 📱 Sur les téléphones
 

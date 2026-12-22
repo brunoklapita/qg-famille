@@ -148,7 +148,7 @@ details.caddie[open] summary::after{content:"▴"}
 .daytitle{font-weight:800;font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:14px 0 2px}
 .daytitle:first-child{margin-top:0}.daytitle.today{color:var(--coral)}
 .ev .hour{min-width:52px;font-weight:800;color:var(--sea);font-size:.92rem}
-#evRun[hidden]{display:none}.chip[data-kind]{min-height:40px}#evFormWrap{display:none}#evFormWrap.open{display:block}
+#evRun[hidden],#evRes[hidden]{display:none}.chip[data-kind]{min-height:40px}#evFormWrap{display:none}#evFormWrap.open{display:block}
 .sheet{position:fixed;inset:0;z-index:40;background:rgba(20,27,30,.45);display:grid;place-items:end center;padding:12px}
 .sheet[hidden]{display:none}.sheet .card{width:min(420px,100%);margin:0 0 calc(70px + env(safe-area-inset-bottom))}
 
@@ -272,6 +272,10 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
           <label>Dénivelé + (m)<input type="number" id="evDplus" min="0" max="20000" step="1" inputmode="numeric" placeholder="450"></label>
           <label class="full">Lieu<input type="text" id="evPlace" maxlength="80" placeholder="Pons, Royan…"></label>
           <label class="full">Site ou lien d'inscription<input type="url" id="evLien" maxlength="300" placeholder="https://…"></label>
+          <div class="full form" id="evRes" hidden>
+            <label>⏱️ Chrono<input type="text" id="evChrono" maxlength="12" placeholder="1h45'30 ou 45:30" autocomplete="off"></label>
+            <label>🏅 Place<input type="number" id="evRank" min="1" max="99999" step="1" inputmode="numeric" placeholder="128"></label>
+          </div>
         </div>
         <div class="full"><div class="small muted" style="font-weight:800">Qui ? <span style="font-weight:600">(plusieurs choix possibles)</span></div>
           <div class="chips" id="evWhoChips"></div>
@@ -292,6 +296,7 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
     </div>
     <div class="card" id="runGuessCard" hidden><h2>🤔 Des courses oubliées ?</h2><div class="muted small">Ces rendez-vous de l'agenda ressemblent à des courses. Un appui les range ici.</div><div id="runGuess"></div></div>
     <div class="card"><h2>📅 À venir</h2><div id="runList"></div></div>
+    <div class="card" id="runRecCard" hidden><h2>🏆 Records</h2><div id="runRec"></div><div class="muted small" style="margin-top:8px">Sur route seulement : 5, 10, 15 et 20 km, semi et marathon. Les trails, les cross et les parcours de 300 m D+ ou plus ne comptent pas.</div></div>
     <div class="card" id="runPastCard" hidden><h2>🏅 Déjà courues</h2><div id="runPast"></div></div>
   </section>
   <section class="view" id="v-plus">
@@ -982,22 +987,32 @@ $("#addEvent").onsubmit=e=>{e.preventDefault();
   const date=$("#evDate").value,time=$("#evTime").value;let endDate=$("#evEndDate").value,endTime=$("#evEndTime").value;
   if(endDate===date)endDate="";
   if((endDate||date)+(endTime||"99")<date+(time||"00")){toast("⏰ La fin est avant le début !");return}
+  if(evKind==="run"&&!$("#evRes").hidden&&parseChrono($("#evChrono").value)===null){toast("⏱️ Chrono illisible. Écris 1h45'30 ou 45:30");$("#evChrono").focus();return}
   const data={title:$("#evTitle").value.trim().slice(0,100),date,time,endDate,endTime,who:whoLabel(),whos:[...whoSel],...runFields()};
   const ed=editingEv&&state.agenda.events.find(x=>x.id===editingEv);
   if(ed)Object.assign(ed,data);else state.agenda.events.push(Object.assign({id:uid()},data));
   const wasEdit=!!ed;resetEvForm();openEvForm(false);save("agenda");render();toast(wasEdit?"✏️ Modifié !":"📅 C'est noté !")};
 let editingEv=null;
 let evKind="",kindTouched=false;
-function setKind(k){evKind=k;$("#evRun").hidden=k!=="run";
+/* "1h45'30", "1:45:30", "45:30", "45'30", "1h45" → secondes ; 0 si vide, null si illisible */
+function parseChrono(t){t=String(t||"").trim().toLowerCase();if(!t)return 0;
+  const m=t.match(/^(?:(\d{1,2})\s*[h:]\s*)?(\d{1,2})(?:\s*(?:'|’|:|mn|min|m)\s*(\d{1,2})?\s*(?:''|"|”|s)?)?$/);if(!m)return null;
+  let h=+(m[1]||0),mi=+m[2],se=+(m[3]||0);
+  if(m[1]!==undefined&&m[3]===undefined&&!t.includes("h")){se=mi;mi=h;h=0}
+  if(se>59||(h&&mi>59))return null;const r=h*3600+mi*60+se;return r>0?r:null}
+function fmtChrono(s){const h=Math.floor(s/3600),m=Math.floor(s%3600/60),c=String(s%60).padStart(2,"0");return h?`${h}h${String(m).padStart(2,"0")}'${c}`:`${m}'${c}`}
+function showRes(){$("#evRes").hidden=!($("#evDate").value&&$("#evDate").value<=ymd(new Date()))}
+$("#evDate").addEventListener("change",showRes);
+function setKind(k){evKind=k;$("#evRun").hidden=k!=="run";showRes();
   document.querySelectorAll("#evKind [data-kind]").forEach(b=>{const on=b.dataset.kind===k;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)});
   $("#evTitle").placeholder=k==="run"?"Semi de Royan, trail de Pons…":"Entraînement, dentiste, match…"}
 function runFields(){const r=evKind==="run",n=i=>r?Math.max(0,parseFloat($("#"+i).value)||0)||"":"";
-  return {kind:evKind,km:n("evKm"),dplus:n("evDplus"),place:r?$("#evPlace").value.trim().slice(0,80):"",lien:r?safeUrl($("#evLien").value.trim()):""}}
+  return {kind:evKind,km:n("evKm"),dplus:n("evDplus"),place:r?$("#evPlace").value.trim().slice(0,80):"",lien:r?safeUrl($("#evLien").value.trim()):"",sec:r&&!$("#evRes").hidden?parseChrono($("#evChrono").value)||"":"",rank:$("#evRes").hidden?"":n("evRank")}}
 $("#evKind").addEventListener("click",e=>{const b=e.target.closest("[data-kind]");if(b){kindTouched=true;setKind(b.dataset.kind)}});
 $("#evTitle").addEventListener("input",()=>{if(!kindTouched)setKind(RUN_RE.test($("#evTitle").value)?"run":"")});
-function resetEvForm(){editingEv=null;setKind("");kindTouched=false;["evKm","evDplus","evPlace","evLien"].forEach(i=>$("#"+i).value="");$("#evTitle").value="";$("#evDate").value=ymd(new Date());$("#evTime").value="";$("#evEndDate").value="";$("#evEndTime").value="";$("#evEndDate").min="";whoSel.clear();renderWhoChips();$("#evSubmit").textContent="➕ Ajouter au planning"}
+function resetEvForm(){editingEv=null;setKind("");kindTouched=false;["evKm","evDplus","evPlace","evLien","evChrono","evRank"].forEach(i=>$("#"+i).value="");$("#evTitle").value="";$("#evDate").value=ymd(new Date());showRes();$("#evTime").value="";$("#evEndDate").value="";$("#evEndTime").value="";$("#evEndDate").min="";whoSel.clear();renderWhoChips();$("#evSubmit").textContent="➕ Ajouter au planning"}
 function editEvent(id){const e=state.agenda.events.find(x=>x.id===id);if(!e)return;
-  editingEv=id;setKind(e.kind||"");kindTouched=true;$("#evKm").value=e.km||"";$("#evDplus").value=e.dplus||"";$("#evPlace").value=e.place||"";$("#evLien").value=e.lien||"";$("#evTitle").value=e.title||"";$("#evDate").value=e.date||"";$("#evTime").value=e.time||"";$("#evEndDate").value=e.endDate||"";$("#evEndTime").value=e.endTime||"";$("#evEndDate").min=e.date||"";
+  editingEv=id;setKind(e.kind||"");kindTouched=true;$("#evKm").value=e.km||"";$("#evDplus").value=e.dplus||"";$("#evPlace").value=e.place||"";$("#evLien").value=e.lien||"";$("#evChrono").value=e.sec>0?fmtChrono(e.sec):"";$("#evRank").value=e.rank||"";$("#evTitle").value=e.title||"";$("#evDate").value=e.date||"";$("#evTime").value=e.time||"";$("#evEndDate").value=e.endDate||"";$("#evEndTime").value=e.endTime||"";$("#evEndDate").min=e.date||"";showRes();
   whoSel.clear();const all=people();
   if(Array.isArray(e.whos)&&e.whos.length)e.whos.forEach(p=>{if(all.includes(p))whoSel.add(p)});
   else if(e.who&&e.who!=="Toute la famille")String(e.who).split(/,\s*| et /).forEach(p=>{if(all.includes(p.trim()))whoSel.add(p.trim())});
@@ -1226,8 +1241,17 @@ document.addEventListener("click",e=>{const t=e.target.closest("[data-act=adel]"
 /* ===== Course à pied (lit les événements kind:"run" de l'agenda) ===== */
 function runRow(e,past){const link=safeUrl(e.lien),d=parseYmd(e.date);
   return `<div class="ev"><div class="when"><span>${d.toLocaleDateString("fr-FR",{month:"short"})}</span><b>${d.getDate()}</b><span>${d.getFullYear()}</span></div>
-  <div class="what"><div style="font-weight:800">${esc(e.title)}</div><div class="who">${[runFacts(e),e.time?"🕒 "+esc(e.time):"",esc(e.who)].filter(Boolean).join(" · ")}</div>${link&&!past?`<a class="small" href="${esc(link)}" target="_blank" rel="noopener">🔗 Site de la course</a>`:""}</div>
+  <div class="what"><div style="font-weight:800">${esc(e.title)}</div><div class="who">${[runFacts(e),e.time?"🕒 "+esc(e.time):"",esc(e.who)].filter(Boolean).join(" · ")}</div>${link&&!past?`<a class="small" href="${esc(link)}" target="_blank" rel="noopener">🔗 Site de la course</a>`:""}${past?runResult(e):""}</div>
   <button class="del" data-editev="${esc(e.id)}" title="Modifier">✏️</button><button class="del" data-delev="${esc(e.id)}" title="Supprimer">✕</button></div>`}
+function runResult(e){if(!(e.sec>0)&&!(e.rank>0))return`<button class="btn tiny ghost" style="margin-top:6px" data-editev="${esc(e.id)}">⏱️ Noter le chrono</button>`;
+  const p=e.sec>0&&e.km>0?Math.round(e.sec/e.km):0;
+  return `<div style="font-weight:800;color:var(--sea)">${[e.sec>0?"⏱️ "+fmtChrono(e.sec):"",e.rank>0?"🏅 "+frNum(e.rank)+(+e.rank===1?"er":"e"):""].filter(Boolean).join(" · ")}${p?` <span class="muted small">(${fmtChrono(p)}/km)</span>`:""}</div>`}
+const REC_DIST=[["5 km",5,.05],["10 km",10,.1],["15 km",15,.1],["20 km",20,.1],["Semi",21.1,.1],["Marathon",42.195,.2]];
+function runRecords(past){const best={};
+  past.forEach(e=>{if(!(e.sec>0)||e.dplus>=300||/\b(trail|cross)\b/i.test(e.title||""))return;
+    const i=REC_DIST.findIndex(d=>Math.abs(e.km-d[1])<=d[2]+1e-9);if(i<0)return;
+    const k=i+"|"+e.who;if(!best[k]||e.sec<best[k].e.sec)best[k]={i,e}});
+  return Object.values(best).sort((a,b)=>a.i-b.i||a.e.sec-b.e.sec)}
 function renderRun(){
   const t=ymd(new Date()),by=(a,b)=>(a.date+(a.time||"")).localeCompare(b.date+(b.time||"")),evs=state.agenda.events||[];
   const all=evs.filter(isRun),next=all.filter(e=>(e.endDate||e.date)>=t).sort(by),past=all.filter(e=>(e.endDate||e.date)<t).sort(by).reverse();
@@ -1235,6 +1259,8 @@ function renderRun(){
   $("#runNext").innerHTML=n?`<div class="muted small">Prochain dossard</div><div class="big">${j<=0?"C'est aujourd'hui !":"J-"+j}</div><div style="font-weight:800">${esc(n.title)}</div><div class="muted small">${[esc(shortDay(n.date)),runFacts(n)].filter(Boolean).join(" · ")}</div>`:'<div class="empty">Aucune course prévue. Les baskets prennent la poussière. 👟</div>';
   $("#runList").innerHTML=next.map(e=>runRow(e)).join("")||'<div class="empty">Ajoute une course ici ou depuis l\'agenda.</div>';
   $("#runPastCard").hidden=!past.length;$("#runPast").innerHTML=past.map(e=>runRow(e,true)).join("");
+  const rec=runRecords(past);$("#runRecCard").hidden=!rec.length;
+  $("#runRec").innerHTML=rec.map(({i,e})=>`<div class="ev"><div class="hour" style="min-width:76px">${REC_DIST[i][0]}</div><div class="what"><div style="font-weight:800">${fmtChrono(e.sec)} <span class="muted small">(${fmtChrono(Math.round(e.sec/e.km))}/km)</span></div><div class="who">${esc(e.who)} · ${esc(e.title)}, ${parseYmd(e.date).getFullYear()}</div></div></div>`).join("");
   const guess=evs.filter(e=>e.kind===undefined&&RUN_RE.test(e.title||"")).sort(by);
   $("#runGuessCard").hidden=!guess.length;
   $("#runGuess").innerHTML=guess.map(e=>`<div class="ev"><div class="what"><div style="font-weight:800">${esc(e.title)}</div><div class="who">${esc(shortDay(e.date))}</div></div><button class="btn tiny" data-torun="${esc(e.id)}">🏃 Oui</button><button class="btn tiny ghost" data-notrun="${esc(e.id)}">Non</button></div>`).join("")}
