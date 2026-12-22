@@ -46,6 +46,10 @@ Chaque modification envoyée sur `main` arrive toute seule sur le site.
 
 Un appareil reste connecté 6 mois. Le 🔒 en haut à droite déconnecte.
 
+## 🏃 Course à pied
+
+Dans l'agenda, choisis **🏃 Course à pied** au lieu de **📅 Rendez-vous** : la course apparaît aussi dans l'onglet **Running**, avec distance, dénivelé et lieu. C'est le même événement : le modifier ou le supprimer d'un côté le change de l'autre.
+
 ## 📱 Sur les téléphones
 
 Safari ou Chrome : **Partager** ou **⋮**, puis **Sur l'écran d'accueil**. Hors connexion, le QG reste lisible mais pas modifiable. Les appareils se synchronisent toutes les 15 secondes.

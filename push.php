@@ -178,11 +178,11 @@ function pushAfterSave(string $doc, array $old, array $new, string $role, ?strin
         foreach (($new['events'] ?? []) as $e) {
             if (!is_array($e) || !isset($e['id'])) continue;
             if (!isset($had[$e['id']])) { $evs[] = ['n', $e]; continue; }
-            foreach (['title', 'date', 'time', 'endDate', 'endTime', 'who'] as $k) if (($had[$e['id']][$k] ?? '') !== ($e[$k] ?? '')) { $evs[] = ['m', $e]; break; }
+            foreach (['title', 'date', 'time', 'endDate', 'endTime', 'who', 'place'] as $k) if (($had[$e['id']][$k] ?? '') !== ($e[$k] ?? '')) { $evs[] = ['m', $e]; break; }
         }
         foreach (array_slice($evs, 0, 5) as [$kind, $e]) {
             [$ids] = pushAudience('agenda', fn($s) => pushConcerned($e, $s), $dev);
-            $msg = ['t' => ($kind === 'n' ? '📅 Nouveau RDV : ' : '✏️ RDV modifié : ') . mb_substr((string)($e['title'] ?? ''), 0, 50), 'b' => pushEvLine($e) . ' (' . $senderName . ')', 'tag' => 'ev-' . $e['id']];
+            $msg = ['t' => ($kind === 'n' ? (($e['kind'] ?? '') === 'run' ? '🏃 Nouvelle course à pied : ' : '📅 Nouveau RDV : ') : '✏️ RDV modifié : ') . mb_substr((string)($e['title'] ?? ''), 0, 50), 'b' => pushEvLine($e) . ' (' . $senderName . ')', 'tag' => 'ev-' . $e['id']];
             foreach ($ids as $id) $targets[] = [$id, $msg];
         }
     } elseif ($doc === 'courses') {

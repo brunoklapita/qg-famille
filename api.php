@@ -19,7 +19,7 @@ const ATTEMPT_WINDOW = 900;             // …par tranche de 15 minutes et par I
 // Constantes utilisées par le cron (qui s'exécute avant la fin du fichier) : déclarées ici, en haut.
 const NO_ALERT_DOCS = ['menu', 'courses'];
 const DOC_LABEL = ['courses' => '🛒 Courses', 'agenda' => '📅 Agenda', 'sorties' => '🗺️ Sorties', 'voeux' => '🎅 Envies du Père Noël', 'noel' => '🎁 Coin Noël', 'stock' => '🧊 Congélo et placards', 'maison' => '🏠 Carnet de la maison', 'anniv' => '🎂 Anniversaires'];
-const FIELD_LABEL = ['date' => 'Date', 'endDate' => "Jusqu'au", 'time' => 'Heure', 'endTime' => 'Fin', 'who' => 'Pour', 'pour' => 'Pour', 'place' => 'Lieu', 'lieu' => 'Lieu',
+const FIELD_LABEL = ['date' => 'Date', 'endDate' => "Jusqu'au", 'time' => 'Heure', 'endTime' => 'Fin', 'who' => 'Pour', 'pour' => 'Pour', 'place' => 'Lieu', 'lieu' => 'Lieu', 'km' => 'Distance (km)', 'dplus' => 'Dénivelé + (m)',
     'type' => 'Type', 'qty' => 'Quantité', 'zone' => 'Rangement', 'prix' => 'Prix', 'lien' => 'Lien', 'every' => 'Tous les (jours)', 'last' => 'Dernier passage',
     'job' => 'Métier', 'tel' => 'Téléphone', 'note' => 'Note', 'idee' => 'Idée', 'statut' => 'Statut'];
 const TITLE_KEYS = ['title', 'titre', 'name', 'idee'];
@@ -364,9 +364,10 @@ function buildIcal(): string {
             if ($en <= $st) $en = $st->modify('+1 hour');
             $L[] = 'DTSTART:' . $st->setTimezone($utc)->format('Ymd\THis\Z'); $L[] = 'DTEND:' . $en->setTimezone($utc)->format('Ymd\THis\Z');
         }
-        $L[] = 'SUMMARY:' . icalEsc(mb_substr((string)($e['title'] ?? 'Sans titre'), 0, 120));
+        $L[] = 'SUMMARY:' . icalEsc((($e['kind'] ?? '') === 'run' ? '🏃 ' : '') . mb_substr((string)($e['title'] ?? 'Sans titre'), 0, 120));
         $desc = []; if (!empty($e['who']) && is_string($e['who'])) $desc[] = 'Pour : ' . $e['who'];
-        foreach (['place' => 'Lieu', 'note' => 'Note'] as $k => $lab) if (!empty($e[$k]) && is_string($e[$k])) $desc[] = "$lab : " . $e[$k];
+        foreach (['km' => 'km', 'dplus' => 'm D+'] as $k => $u) if (!empty($e[$k]) && is_numeric($e[$k])) $desc[] = str_replace('.', ',', (string)$e[$k]) . " $u";
+        foreach (['place' => 'Lieu', 'lien' => 'Lien', 'note' => 'Note'] as $k => $lab) if (!empty($e[$k]) && is_string($e[$k])) $desc[] = "$lab : " . $e[$k];
         if ($desc) $L[] = 'DESCRIPTION:' . icalEsc(implode("\n", $desc));
         // Alertes du calendrier : 15 min avant et à l'heure (rdv avec heure) ; 8 h le jour même (journée entière)
         $alarms = $time !== '' ? ['-PT15M' => 'Dans 15 minutes', 'PT0S' => 'Maintenant'] : ['PT8H' => "Aujourd'hui"];
