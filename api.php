@@ -86,7 +86,7 @@ if ($action === 'ical') {
     header('Content-Type: text/calendar; charset=utf-8');
     header('Content-Disposition: inline; filename="qg-famille.ics"');
     header('Cache-Control: no-cache, must-revalidate');
-    echo buildIcal();
+    echo buildIcal(invitedOf($cfg, (string)($_GET['sans'] ?? '')));
     exit;
 }
 
@@ -379,31 +379,34 @@ function icalEvent($e, int $seq, string $mod, string $stamp, array $extra = [], 
     return $L;
 }
 /* Invitations : le rendez-vous arrive dans le vrai calendrier du destinataire (rappels compris), pas dans un calendrier abonné. */
-function sendInvites(array $dests, array $old, array $new, int $seq, string $who): void {
+function sendInvites(array $dests, array $names, array $old, array $new, int $seq, string $who): void {
     $idx = function (array $d) { $r = []; foreach (is_array($d['events'] ?? null) ? $d['events'] : [] as $e) if (is_array($e) && !empty($e['id'])) $r[(string)$e['id']] = $e; return $r; };
-    $o = $idx($old); $n = $idx($new); $today = date('Y-m-d'); $todo = [];
-    $live = fn($e) => max((string)($e['date'] ?? ''), (string)($e['endDate'] ?? '')) >= $today;
-    foreach ($n as $id => $e) {
-        if (isset($o[$id]) && icalEvent($o[$id], 0, '', '') === icalEvent($e, 0, '', '')) continue;
-        if ($live($e) || (isset($o[$id]) && $live($o[$id]))) $todo[] = ['REQUEST', $e, isset($o[$id])];
+    $o = $idx($old); $n = $idx($new); $todo = []; $had = invited();
+    foreach ($n + $o as $id => $e) {
+        $gone = !isset($n[$id]);
+        if (!$gone && isset($o[$id]) && icalEvent($o[$id], 0, '', '') === icalEvent($e, 0, '', '')) continue;
+        if (!eventLive($e) && !eventLive($o[$id] ?? null)) continue;
+        foreach ($dests as $d) {
+            $has = in_array($d, (array)($had[$id] ?? []), true);
+            if (!$gone && inviteFor($e, (string)($names[$d] ?? ''))) $todo[] = ['REQUEST', $e, $has, $d];
+            elseif ($has) $todo[] = ['CANCEL', $e, true, $d];   // supprimé, ou ne concerne plus cette personne
+        }
     }
-    foreach ($o as $id => $e) if (!isset($n[$id]) && $live($e)) $todo[] = ['CANCEL', $e, true];
     $from = inviteFrom(); $stamp = gmdate('Ymd\THis\Z'); $url = siteUrl();
-    foreach (array_slice($todo, 0, 10) as [$m, $e, $known]) {
+    foreach (array_slice($todo, 0, 30) as [$m, $e, $known, $d]) {
+        $id = (string)$e['id'];
         $title = trim(preg_replace('/\s+/u', ' ', (string)($e['title'] ?? 'Rendez-vous')));
         $when = fmtVal('date', $e['date'] ?? '') . (!empty($e['time']) ? ' à ' . $e['time'] : '');
         $subj = ($m === 'CANCEL' ? 'Annulé : ' : ($known ? 'Modifié : ' : '')) . mb_substr($title, 0, 80) . ' (' . $when . ')';
-        [$txt, $html] = buildAlert($who, DOC_LABEL['agenda'] ?? 'agenda', addedItems([], ['events' => [$e]]), $url);
-        if ($m === 'CANCEL' || $known) {
-            $t = $m === 'CANCEL' ? 'Ce rendez-vous est annulé.' : 'Ce rendez-vous a été modifié.';
+        if ($known) {
+            $t = $m === 'REQUEST' ? 'Ce rendez-vous a été modifié.' : (isset($n[$id]) ? 'Ce rendez-vous ne te concerne plus.' : 'Ce rendez-vous est annulé.');
             $txt = "$t\n\n$title\n$when\n"; $html = '<div style="font-family:Arial,sans-serif;padding:16px"><p>' . h($t) . '</p>' . digestBlock($title, digestRow('Quand', $when) . digestRow('Qui', (string)($e['who'] ?? ''))) . '</div>';
-        }
-        foreach ($dests as $d) {
-            $extra = ['ORGANIZER;CN=QG de la famille:mailto:' . $from, 'ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:' . $d, 'STATUS:' . ($m === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED')];
-            $ev = icalEvent($e, $seq, $stamp, $stamp, $extra, $m !== 'CANCEL'); if (!$ev) continue;
-            $ics = implode('', array_map('icalFold', array_merge(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//QG famille//FR', 'CALSCALE:GREGORIAN', 'METHOD:' . $m], $ev, ['END:VCALENDAR'])));
-            $err = null; notifyMail($d, $subj, $txt, $err, $html, ['method' => $m, 'content' => $ics]);
-        }
+        } else [$txt, $html] = buildAlert($who, DOC_LABEL['agenda'] ?? 'agenda', addedItems([], ['events' => [$e]]), $url);
+        $extra = ['ORGANIZER;CN=QG de la famille:mailto:' . $from, 'ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:' . $d, 'STATUS:' . ($m === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED')];
+        $ev = icalEvent($e, $seq, $stamp, $stamp, $extra, $m !== 'CANCEL'); if (!$ev) continue;
+        $ics = implode('', array_map('icalFold', array_merge(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//QG famille//FR', 'CALSCALE:GREGORIAN', 'METHOD:' . $m], $ev, ['END:VCALENDAR'])));
+        $err = null; if (!notifyMail($d, $subj, $txt, $err, $html, ['method' => $m, 'content' => $ics])) continue;
+        invited(function ($c) use ($id, $d, $m) { $l = array_values(array_diff((array)($c[$id] ?? []), [$d])); if ($m === 'REQUEST') $l[] = $d; $c[$id] = $l; return $c; });
     }
 }
 function inviteFrom(): string {
@@ -411,7 +414,38 @@ function inviteFrom(): string {
     if (is_array($c) && !empty($c['host'])) return (string)($c['from'] ?: $c['user']);
     return 'noreply@' . preg_replace('/[^a-z0-9.-]/i', '', preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'] ?? 'localhost'));
 }
-function buildIcal(): string {
+/* Rendez-vous partis en invitation : data/invites.json = {id: [adresses]}. Le lien « sans=<mailTag> » ne redonne pas ceux que cette adresse a déjà. */
+function invited(?callable $change = null): array {
+    $f = DATA_DIR . '/invites.json'; $h = @fopen($f, 'c+'); if (!$h) return [];
+    flock($h, $change ? LOCK_EX : LOCK_SH);
+    $cur = json_decode((string)stream_get_contents($h), true); if (!is_array($cur)) $cur = [];
+    if ($change) { $cur = array_filter($change($cur)); ftruncate($h, 0); rewind($h); fwrite($h, json_encode((object)$cur)); fflush($h); }
+    flock($h, LOCK_UN); fclose($h);
+    return $cur;
+}
+function mailTag(string $mail): string { return substr(sha1(mb_strtolower($mail)), 0, 10); }   // dans le lien, à la place de l'adresse
+function invitedOf(array $cfg, string $tag): array {   // [id => adresses]
+    if ($tag === '') return [];
+    $mine = array_filter(notifyList($cfg), fn($m) => mailTag($m) === $tag);
+    return array_filter(invited(), fn($a) => array_intersect((array)$a, $mine));
+}
+/* Ce rendez-vous concerne-t-il le propriétaire de l'adresse ? (adresse sans prénom, ou rendez-vous de toute la famille : oui) */
+function inviteFor(array $e, string $name): bool {
+    if ($name === '') return true;
+    $whos = array_filter(array_map('strval', (array)($e['whos'] ?? [])));
+    if (!$whos) { $w = trim((string)($e['who'] ?? '')); if ($w === '' || $w === 'Toute la famille') return true; $whos = preg_split('/,\s*| et /u', $w); }
+    foreach ($whos as $w) if (pushLc($w) === pushLc($name)) return true;
+    return false;
+}
+function eventLive($e): bool { return is_array($e) && max((string)($e['date'] ?? ''), (string)($e['endDate'] ?? '')) >= date('Y-m-d'); }
+/* Invitations coupées : un rendez-vous modifié ou supprimé revient dans l'abonnement, sinon l'ancienne version resterait seule visible. */
+function forgetInvites(array $old, array $new): void {
+    $n = []; foreach ($new['events'] ?? [] as $e) if (is_array($e) && !empty($e['id'])) $n[(string)$e['id']] = $e;
+    $del = []; $had = invited();
+    foreach ($old['events'] ?? [] as $e) if (is_array($e) && !empty($e['id']) && isset($had[$e['id']]) && (!isset($n[$e['id']]) || icalEvent($n[$e['id']], 0, '', '') !== icalEvent($e, 0, '', ''))) $del[] = (string)$e['id'];
+    if ($del) invited(fn($c) => array_diff_key($c, array_flip($del)));
+}
+function buildIcal(array $skip = []): string {
     $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//QG famille//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
         'X-WR-CALNAME:QG de la famille', 'X-WR-TIMEZONE:Europe/Paris', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
     $stamp = gmdate('Ymd\THis\Z');
@@ -419,6 +453,7 @@ function buildIcal(): string {
     $mod = gmdate('Ymd\THis\Z', strtotime((string)($ag['updated'] ?? 'now')) ?: time());
     $evs = $ag['data']['events'] ?? [];
     foreach (is_array($evs) ? $evs : [] as $e) {
+        if (is_array($e) && isset($skip[(string)($e['id'] ?? '')])) continue;
         foreach (icalEvent($e, $seq, $mod, $stamp) as $l) $lines[] = $l;
     }
     $today = new DateTimeImmutable('today');
@@ -699,7 +734,7 @@ if ($action === 'notify') {
     if ($role !== 'parent') out(403, ['error' => 'forbidden']);
     $view = function () use (&$cfg) {
         $s = $cfg['smtp'] ?? [];
-        return ['cal' => !empty($cfg['notify_cal']), 'email' => implode(', ', notifyList($cfg)), 'smtp' => ['host' => $s['host'] ?? '', 'port' => (int)($s['port'] ?? 587), 'secure' => $s['secure'] ?? 'tls', 'user' => $s['user'] ?? '', 'from' => $s['from'] ?? '', 'has_pass' => !empty($s['pass'])]];
+        return ['cal' => !empty($cfg['notify_cal']), 'who' => (object)($cfg['notify_who'] ?? []), 'tags' => (object)array_combine(notifyList($cfg), array_map('mailTag', notifyList($cfg))), 'email' => implode(', ', notifyList($cfg)), 'smtp' => ['host' => $s['host'] ?? '', 'port' => (int)($s['port'] ?? 587), 'secure' => $s['secure'] ?? 'tls', 'user' => $s['user'] ?? '', 'from' => $s['from'] ?? '', 'has_pass' => !empty($s['pass'])]];
     };
     if ($method === 'GET') {
         $changed = false;
@@ -717,6 +752,10 @@ if ($action === 'notify') {
     foreach ($mails as $m) if (!filter_var($m, FILTER_VALIDATE_EMAIL) || strlen($m) > 120) out(400, ['error' => 'bad_email', 'message' => 'Adresse invalide : ' . mb_substr($m, 0, 60)]);
     unset($cfg['notify_email']);
     if (!$mails) unset($cfg['notify_emails']); else $cfg['notify_emails'] = $mails;
+    if (is_array($b['who'] ?? null)) {
+        $w = []; foreach ($mails as $m) if (is_string($b['who'][$m] ?? null) && trim($b['who'][$m]) !== '') $w[$m] = mb_substr(trim($b['who'][$m]), 0, 40);
+        if ($w) $cfg['notify_who'] = $w; else unset($cfg['notify_who']);
+    }
     if (isset($b['cal'])) { if ($b['cal'] === true) $cfg['notify_cal'] = true; else unset($cfg['notify_cal']); }
     $in = is_array($b['smtp'] ?? null) ? $b['smtp'] : [];
     $host = trim((string)($in['host'] ?? ''));
@@ -867,21 +906,23 @@ if ($method === 'POST') {
     $dests = notifyList($cfg);
     $invite = $dests && $doc === 'agenda' && !empty($cfg['notify_cal']);
     if ($dests && !in_array($doc, NO_ALERT_DOCS, true)) {
-        $forAlert = $data;
-        if ($invite) $forAlert['events'] = array_values(array_filter($data['events'] ?? [], fn($e) => is_array($e) && max((string)($e['date'] ?? ''), (string)($e['endDate'] ?? '')) < date('Y-m-d')));   // le reste part en invitation
-        $added = addedItems(is_array($cur['data']) ? $cur['data'] : [], $forAlert);
-        if ($added) {
-            $who = $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant');
-            $url = 'https://' . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/';
+        $who = $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant');
+        $url = 'https://' . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/';
+        foreach ($dests as $d) {
+            $forAlert = $data;   // ce qui part en invitation à cette personne n'est pas répété ici
+            if ($invite) $forAlert['events'] = array_values(array_filter($data['events'] ?? [], fn($e) => !eventLive($e) || !inviteFor($e, (string)($cfg['notify_who'][$d] ?? ''))));
+            $added = addedItems(is_array($cur['data']) ? $cur['data'] : [], $forAlert);
+            if (!$added) continue;
             [$txt, $html] = buildAlert($who, DOC_LABEL[$doc] ?? $doc, $added, $url);
-            foreach ($dests as $d) notifyMail($d, $who . ' a ajouté du nouveau dans le QG', $txt, $e, $html);
+            notifyMail($d, $who . ' a ajouté du nouveau dans le QG', $txt, $e, $html);
         }
     }
     $dev = preg_replace('/[^a-f0-9]/', '', (string)($_SERVER['HTTP_X_QG_DEV'] ?? ''));
     $oldData = is_array($cur['data']) ? $cur['data'] : [];
-    outThen(['version' => $next['version']], function () use ($doc, $oldData, $data, $role, $kid, $dev, $invite, $dests, $next) {
+    outThen(['version' => $next['version']], function () use ($doc, $oldData, $data, $role, $kid, $dev, $invite, $dests, $next, $cfg) {
         pushAfterSave($doc, $oldData, $data, (string)$role, $kid, $dev);
-        if ($invite) sendInvites($dests, $oldData, $data, (int)$next['version'], $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant'));
+        if ($invite) sendInvites($dests, (array)($cfg['notify_who'] ?? []), $oldData, $data, (int)$next['version'], $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant'));
+        elseif ($doc === 'agenda') forgetInvites($oldData, $data);
     });
 }
 out(405, ['error' => 'method']);

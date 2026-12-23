@@ -358,6 +358,7 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
     <div class="card parent-only" style="margin-top:14px">
       <h2>📆 Agenda sur ton téléphone / Outlook</h2>
       <div class="muted small">Abonne-toi une fois : les rendez-vous et les anniversaires du QG apparaissent tout seuls dans ton calendrier (mise à jour automatique, lecture seule). Garde ce lien secret.</div>
+      <label id="icalSansL" hidden style="margin-top:10px;font-weight:800;font-size:.85rem">Pour éviter les doublons, retirer les rendez-vous déjà reçus en invitation par <select id="icalSans" style="margin-top:4px;width:100%"></select></label>
       <input type="text" id="icalUrl" readonly style="width:100%;font-size:12px;margin-top:8px" onclick="this.select()">
       <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
         <a class="btn tiny" id="icalOutlook" target="_blank" rel="noopener">📧 Ajouter à Outlook</a>
@@ -384,7 +385,8 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
       <form class="form" id="notifyForm" style="margin-top:10px">
         <label>Adresses qui reçoivent les alertes (5 max, séparées par une virgule)<input type="text" id="notifyEmail" placeholder="vide = pas d'alertes" autocomplete="email"></label>
         <label class="full inline"><input type="checkbox" id="notifyCal"> 📅 Mettre les rendez-vous dans le calendrier de ces adresses, avec rappel</label>
-        <div class="full muted small">Chaque rendez-vous ajouté, modifié ou supprimé part en invitation par e-mail. Si tu es déjà abonné au calendrier du QG, masque-le pour ne pas voir les rendez-vous en double.</div>
+        <div class="full" id="notifyWho"></div>
+        <div class="full muted small">Chaque rendez-vous ajouté, modifié ou supprimé part en invitation par e-mail. Déjà abonné au calendrier du QG ? Prends dans la carte 📆 un lien sans les rendez-vous reçus en invitation.</div>
         <details style="margin-top:6px;grid-column:1/-1"><summary class="small">⚙️ Serveur SMTP (optionnel, plus fiable)</summary>
           <div class="muted small" style="margin:6px 0">Vide = envoi par le serveur OVH (peut finir en spam). Sinon renseigne ton compte mail (ex. Outlook : smtp-mail.outlook.com, 587, STARTTLS).</div>
           <label>Serveur<input id="smHost" placeholder="smtp.exemple.fr" autocomplete="off"></label>
@@ -1304,7 +1306,9 @@ document.addEventListener("click",e=>{
   save("agenda");render();toast(yes?"🏃 Rangé avec les courses !":"👌 Il reste dans l'agenda")});
 
 /* ===== Abonnement calendrier + résumé (parents) ===== */
-function setIcal(u){$("#icalUrl").value=u;
+let icalBase="";
+$("#icalSans").addEventListener("change",()=>{if(icalBase)setIcal(icalBase)});
+function setIcal(u){icalBase=u;if($("#icalSans").value)u+="&sans="+encodeURIComponent($("#icalSans").value);$("#icalUrl").value=u;
   $("#icalOutlook").href="https://outlook.live.com/calendar/0/addfromweb?url="+encodeURIComponent(u)+"&name="+encodeURIComponent("QG de la famille");
   $("#icalGoogle").href="https://calendar.google.com/calendar/r?cid="+encodeURIComponent(u.replace(/^https:/,"webcal:"));
   $("#icalApple").href=u.replace(/^https:/,"webcal:")}
@@ -1340,8 +1344,15 @@ else $("#installTxt").textContent="Installe le QG comme une vraie appli : une ic
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 
 /* ===== Alertes e-mail (parents) ===== */
-function fillNotify(j){
-  $("#notifyEmail").value=j.email||"";$("#notifyCal").checked=!!j.cal;const m=j.smtp||{};if(j.cron_url&&$("#cronUrl"))$("#cronUrl").value=j.cron_url;
+let notifyWho={},notifyTags={};
+function drawNotifyWho(){const m=$("#notifyEmail").value.split(/[\s,;]+/).filter(Boolean);
+  $("#notifyWho").innerHTML=$("#notifyCal").checked?m.map(a=>`<label style="margin-bottom:6px">${esc(a)} reçoit<select data-nw="${esc(a)}"><option value="">Tous les rendez-vous</option>${people().map(p=>`<option value="${esc(p)}"${notifyWho[a]===p?" selected":""}>Seulement ceux de ${esc(p)} et de toute la famille</option>`).join("")}</select></label>`).join(""):"";
+  const tags=Object.entries(notifyTags),sel=$("#icalSans"),cur=sel.value;
+  $("#icalSansL").hidden=!tags.length||!$("#notifyCal").checked;sel.innerHTML='<option value="">personne (tout garder)</option>'+tags.map(([a,t])=>`<option value="${esc(t)}">${esc(a)}</option>`).join("");sel.value=!$("#icalSansL").hidden&&tags.some(x=>x[1]===cur)?cur:"";if(icalBase)setIcal(icalBase)}
+$("#notifyWho").addEventListener("change",e=>{const a=e.target.dataset.nw;if(!a)return;if(e.target.value)notifyWho[a]=e.target.value;else delete notifyWho[a]});
+$("#notifyCal").addEventListener("change",drawNotifyWho);$("#notifyEmail").addEventListener("change",drawNotifyWho);
+function fillNotify(j){notifyWho=Object.assign({},j.who);notifyTags=Object.assign({},j.tags);
+  $("#notifyEmail").value=j.email||"";$("#notifyCal").checked=!!j.cal;drawNotifyWho();const m=j.smtp||{};if(j.cron_url&&$("#cronUrl"))$("#cronUrl").value=j.cron_url;
   $("#smHost").value=m.host||"";$("#smPort").value=m.host?m.port:"";$("#smSec").value=m.secure||"tls";
   $("#smUser").value=m.user||"";$("#smFrom").value=m.from||"";$("#smPass").value="";
   $("#smPass").placeholder=m.has_pass?"•••••• (inchangé si vide)":"";
@@ -1350,7 +1361,7 @@ async function loadNotify(){
   if(ROLE!=="parent")return;
   const {status,j}=await api("api.php?action=notify").catch(()=>({status:0}));if(status!==200)return;fillNotify(j)}
 $("#notifyForm").onsubmit=async e=>{e.preventDefault();
-  const body={email:$("#notifyEmail").value.trim(),cal:$("#notifyCal").checked,smtp:{host:$("#smHost").value.trim(),port:+$("#smPort").value||0,secure:$("#smSec").value,user:$("#smUser").value.trim(),pass:$("#smPass").value,from:$("#smFrom").value.trim()}};
+  const body={email:$("#notifyEmail").value.trim(),cal:$("#notifyCal").checked,who:notifyWho,smtp:{host:$("#smHost").value.trim(),port:+$("#smPort").value||0,secure:$("#smSec").value,user:$("#smUser").value.trim(),pass:$("#smPass").value,from:$("#smFrom").value.trim()}};
   const {status,j}=await api("api.php?action=notify",{method:"POST",body:JSON.stringify(body)}).catch(()=>({status:0,j:null}));
   if(status!==200){toast("❌ "+((j&&j.message)||"Impossible d'enregistrer"));return}
   fillNotify(j);
