@@ -81,6 +81,8 @@ Sans cron, les e-mails programmés attendent que quelqu'un ouvre le QG et les ra
 
 La carte **Agenda sur ton téléphone / Outlook** donne un lien d'abonnement avec les rendez-vous et les anniversaires. C'est l'application de calendrier qui décide quand relire le lien : dans Outlook, une modification peut mettre plusieurs heures à apparaître.
 
+**Pour avoir de vrais rappels** : Outlook et Google ignorent en général ceux d'un calendrier abonné. Coche **📅 Mettre les rendez-vous dans le calendrier de ces adresses** dans **✨ Plus → 📧 Alertes e-mail** : chaque rendez-vous ajouté, modifié ou supprimé part alors en invitation, avec le rappel choisi dans le formulaire. Masque l'abonnement pour éviter les doublons.
+
 ## 💾 Sauvegarde et restauration
 
 **✨ Plus → Sauvegarde** : télécharger, recevoir par e-mail ou restaurer. Le fichier contient les données, **y compris le coin Noël**, mais ni les codes ni les réglages. Pour tout garder, copie `data/` par FTP (sans `sessions/`).

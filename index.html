@@ -267,6 +267,9 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
         <label>Heure de début<input type="time" id="evTime"></label>
         <label>Date de fin<input type="date" id="evEndDate"></label>
         <label>Heure de fin<input type="time" id="evEndTime"></label>
+        <label class="full">🔔 Rappel dans le calendrier<select id="evRemind">
+          <option value="none">Aucun</option><option value="0">À l'heure du rendez-vous</option><option value="15" selected>15 minutes avant</option><option value="30">30 minutes avant</option><option value="60">1 heure avant</option><option value="120">2 heures avant</option><option value="1440">La veille</option></select>
+          <span class="muted small" style="font-weight:400">Sans heure de début : à 8 h le jour même, ou la veille à 18 h.</span></label>
         <div class="full form" id="evRun" hidden>
           <label>Distance (km)<input type="number" id="evKm" min="0" max="999" step="any" inputmode="decimal" placeholder="21,1"></label>
           <label>Dénivelé + (m)<input type="number" id="evDplus" min="0" max="20000" step="1" inputmode="numeric" placeholder="450"></label>
@@ -380,6 +383,8 @@ svg text{fill:var(--muted);font-family:system-ui,sans-serif;font-size:11px;font-
       <div class="muted small">Reçois un e-mail à chaque ajout (rendez-vous, sortie, envie, Noël, congélo, maison…), par les enfants comme par les parents. Les courses et les menus ne déclenchent pas d'alerte.</div>
       <form class="form" id="notifyForm" style="margin-top:10px">
         <label>Adresses qui reçoivent les alertes (5 max, séparées par une virgule)<input type="text" id="notifyEmail" placeholder="vide = pas d'alertes" autocomplete="email"></label>
+        <label class="full inline"><input type="checkbox" id="notifyCal"> 📅 Mettre les rendez-vous dans le calendrier de ces adresses, avec rappel</label>
+        <div class="full muted small">Chaque rendez-vous ajouté, modifié ou supprimé part en invitation par e-mail. Si tu es déjà abonné au calendrier du QG, masque-le pour ne pas voir les rendez-vous en double.</div>
         <details style="margin-top:6px;grid-column:1/-1"><summary class="small">⚙️ Serveur SMTP (optionnel, plus fiable)</summary>
           <div class="muted small" style="margin:6px 0">Vide = envoi par le serveur OVH (peut finir en spam). Sinon renseigne ton compte mail (ex. Outlook : smtp-mail.outlook.com, 587, STARTTLS).</div>
           <label>Serveur<input id="smHost" placeholder="smtp.exemple.fr" autocomplete="off"></label>
@@ -993,7 +998,7 @@ $("#addEvent").onsubmit=e=>{e.preventDefault();
   if(endDate===date)endDate="";
   if((endDate||date)+(endTime||"99")<date+(time||"00")){toast("⏰ La fin est avant le début !");return}
   if(evKind==="run"&&!$("#evRes").hidden&&parseChrono($("#evChrono").value)===null){toast("⏱️ Chrono illisible. Écris 1h45'30 ou 45:30");$("#evChrono").focus();return}
-  const data={title:$("#evTitle").value.trim().slice(0,100),date,time,endDate,endTime,who:whoLabel(),whos:[...whoSel],...runFields()};
+  const data={title:$("#evTitle").value.trim().slice(0,100),date,time,endDate,endTime,who:whoLabel(),whos:[...whoSel],remind:$("#evRemind").value,...runFields()};
   const ed=editingEv&&state.agenda.events.find(x=>x.id===editingEv);
   if(ed)Object.assign(ed,data);else state.agenda.events.push(Object.assign({id:uid()},data));
   const wasEdit=!!ed;resetEvForm();openEvForm(false);save("agenda");render();toast(wasEdit?"✏️ Modifié !":"📅 C'est noté !")};
@@ -1015,9 +1020,9 @@ function runFields(){const r=evKind==="run",n=i=>r?Math.max(0,parseFloat($("#"+i
   return {kind:evKind,km:n("evKm"),dplus:n("evDplus"),place:r?$("#evPlace").value.trim().slice(0,80):"",lien:r?safeUrl($("#evLien").value.trim()):"",sec:r&&!$("#evRes").hidden?parseChrono($("#evChrono").value)||"":"",rank:$("#evRes").hidden?"":n("evRank")}}
 $("#evKind").addEventListener("click",e=>{const b=e.target.closest("[data-kind]");if(b){kindTouched=true;setKind(b.dataset.kind)}});
 $("#evTitle").addEventListener("input",()=>{if(!kindTouched)setKind(RUN_RE.test($("#evTitle").value)?"run":"")});
-function resetEvForm(){editingEv=null;setKind("");kindTouched=false;["evKm","evDplus","evPlace","evLien","evChrono","evRank"].forEach(i=>$("#"+i).value="");$("#evTitle").value="";$("#evDate").value=ymd(new Date());showRes();$("#evTime").value="";$("#evEndDate").value="";$("#evEndTime").value="";$("#evEndDate").min="";whoSel.clear();renderWhoChips();$("#evSubmit").textContent="➕ Ajouter au planning"}
+function resetEvForm(){editingEv=null;$("#evRemind").value="15";setKind("");kindTouched=false;["evKm","evDplus","evPlace","evLien","evChrono","evRank"].forEach(i=>$("#"+i).value="");$("#evTitle").value="";$("#evDate").value=ymd(new Date());showRes();$("#evTime").value="";$("#evEndDate").value="";$("#evEndTime").value="";$("#evEndDate").min="";whoSel.clear();renderWhoChips();$("#evSubmit").textContent="➕ Ajouter au planning"}
 function editEvent(id){const e=state.agenda.events.find(x=>x.id===id);if(!e)return;
-  editingEv=id;setKind(e.kind||"");kindTouched=true;$("#evKm").value=e.km||"";$("#evDplus").value=e.dplus||"";$("#evPlace").value=e.place||"";$("#evLien").value=e.lien||"";$("#evChrono").value=e.sec>0?fmtChrono(e.sec):"";$("#evRank").value=e.rank||"";$("#evTitle").value=e.title||"";$("#evDate").value=e.date||"";$("#evTime").value=e.time||"";$("#evEndDate").value=e.endDate||"";$("#evEndTime").value=e.endTime||"";$("#evEndDate").min=e.date||"";showRes();
+  editingEv=id;$("#evRemind").value=e.remind||"15";setKind(e.kind||"");kindTouched=true;$("#evKm").value=e.km||"";$("#evDplus").value=e.dplus||"";$("#evPlace").value=e.place||"";$("#evLien").value=e.lien||"";$("#evChrono").value=e.sec>0?fmtChrono(e.sec):"";$("#evRank").value=e.rank||"";$("#evTitle").value=e.title||"";$("#evDate").value=e.date||"";$("#evTime").value=e.time||"";$("#evEndDate").value=e.endDate||"";$("#evEndTime").value=e.endTime||"";$("#evEndDate").min=e.date||"";showRes();
   whoSel.clear();const all=people();
   if(Array.isArray(e.whos)&&e.whos.length)e.whos.forEach(p=>{if(all.includes(p))whoSel.add(p)});
   else if(e.who&&e.who!=="Toute la famille")String(e.who).split(/,\s*| et /).forEach(p=>{if(all.includes(p.trim()))whoSel.add(p.trim())});
@@ -1336,7 +1341,7 @@ if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.ser
 
 /* ===== Alertes e-mail (parents) ===== */
 function fillNotify(j){
-  $("#notifyEmail").value=j.email||"";const m=j.smtp||{};if(j.cron_url&&$("#cronUrl"))$("#cronUrl").value=j.cron_url;
+  $("#notifyEmail").value=j.email||"";$("#notifyCal").checked=!!j.cal;const m=j.smtp||{};if(j.cron_url&&$("#cronUrl"))$("#cronUrl").value=j.cron_url;
   $("#smHost").value=m.host||"";$("#smPort").value=m.host?m.port:"";$("#smSec").value=m.secure||"tls";
   $("#smUser").value=m.user||"";$("#smFrom").value=m.from||"";$("#smPass").value="";
   $("#smPass").placeholder=m.has_pass?"•••••• (inchangé si vide)":"";
@@ -1345,7 +1350,7 @@ async function loadNotify(){
   if(ROLE!=="parent")return;
   const {status,j}=await api("api.php?action=notify").catch(()=>({status:0}));if(status!==200)return;fillNotify(j)}
 $("#notifyForm").onsubmit=async e=>{e.preventDefault();
-  const body={email:$("#notifyEmail").value.trim(),smtp:{host:$("#smHost").value.trim(),port:+$("#smPort").value||0,secure:$("#smSec").value,user:$("#smUser").value.trim(),pass:$("#smPass").value,from:$("#smFrom").value.trim()}};
+  const body={email:$("#notifyEmail").value.trim(),cal:$("#notifyCal").checked,smtp:{host:$("#smHost").value.trim(),port:+$("#smPort").value||0,secure:$("#smSec").value,user:$("#smUser").value.trim(),pass:$("#smPass").value,from:$("#smFrom").value.trim()}};
   const {status,j}=await api("api.php?action=notify",{method:"POST",body:JSON.stringify(body)}).catch(()=>({status:0,j:null}));
   if(status!==200){toast("❌ "+((j&&j.message)||"Impossible d'enregistrer"));return}
   fillNotify(j);
@@ -1427,6 +1432,9 @@ function outlookUrl(e){const b=evBounds(e);
   if(b.allDay){p.set("allday","true");p.set("startdt",b.start);p.set("enddt",b.end)}
   else{p.set("allday","false");p.set("startdt",b.start.toISOString());p.set("enddt",b.end.toISOString())}
   return "https://outlook.live.com/calendar/0/deeplink/compose?"+p.toString()}
+function icsAlarm(e,allDay){const r=e.remind||"15";if(r==="none")return[];   // même règle que icalTrigger() dans api.php
+  const t=allDay?(r==="1440"?"-PT6H":"PT8H"):(r==="0"?"PT0S":"-PT"+r+"M");
+  return["BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:Rappel","TRIGGER:"+t,"END:VALARM"]}
 function icsText(e){const b=evBounds(e);
   const esc2=s=>String(s||"").replace(/\\/g,"\\\\").replace(/([,;])/g,"\\$1").replace(/\r?\n/g,"\\n");
   const utc=d=>d.getUTCFullYear()+pad(d.getUTCMonth()+1)+pad(d.getUTCDate())+"T"+pad(d.getUTCHours())+pad(d.getUTCMinutes())+"00Z";
@@ -1434,7 +1442,7 @@ function icsText(e){const b=evBounds(e);
     "UID:"+e.id+"@qg-famille","DTSTAMP:"+utc(new Date()),
     b.allDay?"DTSTART;VALUE=DATE:"+b.start.replace(/-/g,""):"DTSTART:"+utc(b.start),
     b.allDay?"DTEND;VALUE=DATE:"+b.end.replace(/-/g,""):"DTEND:"+utc(b.end),
-    "SUMMARY:"+esc2(e.title),"DESCRIPTION:"+esc2("Ajouté depuis le QG de la famille · "+(e.who||"")),"END:VEVENT","END:VCALENDAR"];
+    "SUMMARY:"+esc2(e.title),"DESCRIPTION:"+esc2("Ajouté depuis le QG de la famille · "+(e.who||"")),...icsAlarm(e,b.allDay),"END:VEVENT","END:VCALENDAR"];
   return L.join("\r\n")+"\r\n"}
 let shareEv=null;
 function openShare(id){shareEv=state.agenda.events.find(x=>x.id===id);if(!shareEv)return;

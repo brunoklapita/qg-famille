@@ -1,1 +1,1 @@
-{"version": "1.23.0", "date": "2026-12-22", "notes": "Running : import d'une liste de courses. Plus de notification pour un événement déjà passé."}
+{"version": "1.24.0", "date": "2026-12-23", "notes": "Rappel au choix dans chaque rendez-vous, et envoi dans le calendrier (Outlook, Google, iPhone) par invitation."}

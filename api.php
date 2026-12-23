@@ -165,6 +165,8 @@ function mimeBody(string $text, ?string $html, ?array $attach = null): array {  
     $part = function (string $type, string $content) { return "Content-Type: $type; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($content)); };
     if ($html === null && !$attach) return ["Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64", chunk_split(base64_encode($text))];
     $b = 'qg' . bin2hex(random_bytes(8));
+    if (!empty($attach['method']))   // invitation : le calendrier est une 3e version du message, c'est ce que lisent Outlook et Gmail
+        return ["Content-Type: multipart/alternative; boundary=\"$b\"", "--$b\r\n" . $part('text/plain', $text) . "--$b\r\n" . $part('text/html', (string)$html) . "--$b\r\n" . $part('text/calendar; method=' . $attach['method'], (string)$attach['content']) . "--$b--\r\n"];
     $alt = $html === null ? $part('text/plain', $text)
         : (function () use ($b, $part, $text, $html) { $a = $b . 'a'; return "Content-Type: multipart/alternative; boundary=\"$a\"\r\n\r\n--$a\r\n" . $part('text/plain', $text) . "--$a\r\n" . $part('text/html', $html) . "--$a--\r\n"; })();
     if (!$attach) return ["Content-Type: multipart/alternative; boundary=\"{$b}a\"", substr($alt, strpos($alt, "\r\n\r\n") + 4)];
@@ -339,8 +341,77 @@ function icalFold(string $l): string {
     }
     return $out . "\r\n";
 }
-function buildIcal(): string {
+/* Rappel choisi dans le rendez-vous ('none' ou minutes avant ; 15 par défaut). Sans heure : 8 h le jour même, ou la veille à 18 h. */
+function icalTrigger(array $e, bool $timed): string {
+    $r = (string)($e['remind'] ?? ''); if ($r === 'none') return '';
+    $min = in_array($r, ['0', '15', '30', '60', '120', '1440'], true) ? (int)$r : 15;
+    if (!$timed) return $min === 1440 ? '-PT6H' : 'PT8H';
+    return $min === 0 ? 'PT0S' : "-PT{$min}M";
+}
+function icalEvent($e, int $seq, string $mod, string $stamp, array $extra = [], bool $alarm = true): array {
     $tz = new DateTimeZone('Europe/Paris'); $utc = new DateTimeZone('UTC');
+    if (!is_array($e) || empty($e['id']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['date'] ?? ''))) return [];
+    $date = $e['date']; $time = preg_match('/^\d{2}:\d{2}$/', (string)($e['time'] ?? '')) ? $e['time'] : '';
+    $endDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['endDate'] ?? '')) ? $e['endDate'] : '';
+    $endTime = preg_match('/^\d{2}:\d{2}$/', (string)($e['endTime'] ?? '')) ? $e['endTime'] : '';
+    $L = ['BEGIN:VEVENT', 'UID:' . $e['id'] . '@qg-famille', 'DTSTAMP:' . $stamp, 'LAST-MODIFIED:' . $mod, 'SEQUENCE:' . $seq];
+    if ($time === '') {
+        $d0 = new DateTimeImmutable($date); $d1 = new DateTimeImmutable($endDate !== '' && $endDate >= $date ? $endDate : $date);
+        $L[] = 'DTSTART;VALUE=DATE:' . $d0->format('Ymd'); $L[] = 'DTEND;VALUE=DATE:' . $d1->modify('+1 day')->format('Ymd');
+    } else {
+        $st = new DateTimeImmutable("$date $time", $tz);
+        if ($endTime !== '') $en = new DateTimeImmutable((($endDate !== '' && $endDate >= $date) ? $endDate : $date) . " $endTime", $tz);
+        elseif ($endDate !== '' && $endDate > $date) $en = new DateTimeImmutable("$endDate 23:59", $tz);
+        else $en = $st->modify('+1 hour');
+        if ($en <= $st) $en = $st->modify('+1 hour');
+        $L[] = 'DTSTART:' . $st->setTimezone($utc)->format('Ymd\THis\Z'); $L[] = 'DTEND:' . $en->setTimezone($utc)->format('Ymd\THis\Z');
+    }
+    $L[] = 'SUMMARY:' . icalEsc((($e['kind'] ?? '') === 'run' ? '🏃 ' : '') . mb_substr((string)($e['title'] ?? 'Sans titre'), 0, 120));
+    $desc = []; if (!empty($e['who']) && is_string($e['who'])) $desc[] = 'Pour : ' . $e['who'];
+    foreach (['km' => 'km', 'dplus' => 'm D+'] as $k => $u) if (!empty($e[$k]) && is_numeric($e[$k])) $desc[] = str_replace('.', ',', (string)$e[$k]) . " $u";
+    foreach (['place' => 'Lieu', 'lien' => 'Lien', 'note' => 'Note'] as $k => $lab) if (!empty($e[$k]) && is_string($e[$k])) $desc[] = "$lab : " . $e[$k];
+    if ($desc) $L[] = 'DESCRIPTION:' . icalEsc(implode("\n", $desc));
+    foreach ($extra as $l) $L[] = $l;
+    // Un seul rappel, et en dernier : Outlook n'en garde qu'un et exige les VALARM après les propriétés
+    $trg = icalTrigger($e, $time !== '');
+    if ($trg !== '' && $alarm) foreach (['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' . icalEsc(mb_substr((string)($e['title'] ?? 'Rendez-vous'), 0, 80)), 'TRIGGER:' . $trg, 'END:VALARM'] as $l) $L[] = $l;
+    $L[] = 'END:VEVENT';
+    return $L;
+}
+/* Invitations : le rendez-vous arrive dans le vrai calendrier du destinataire (rappels compris), pas dans un calendrier abonné. */
+function sendInvites(array $dests, array $old, array $new, int $seq, string $who): void {
+    $idx = function (array $d) { $r = []; foreach (is_array($d['events'] ?? null) ? $d['events'] : [] as $e) if (is_array($e) && !empty($e['id'])) $r[(string)$e['id']] = $e; return $r; };
+    $o = $idx($old); $n = $idx($new); $today = date('Y-m-d'); $todo = [];
+    $live = fn($e) => max((string)($e['date'] ?? ''), (string)($e['endDate'] ?? '')) >= $today;
+    foreach ($n as $id => $e) {
+        if (isset($o[$id]) && icalEvent($o[$id], 0, '', '') === icalEvent($e, 0, '', '')) continue;
+        if ($live($e) || (isset($o[$id]) && $live($o[$id]))) $todo[] = ['REQUEST', $e, isset($o[$id])];
+    }
+    foreach ($o as $id => $e) if (!isset($n[$id]) && $live($e)) $todo[] = ['CANCEL', $e, true];
+    $from = inviteFrom(); $stamp = gmdate('Ymd\THis\Z'); $url = siteUrl();
+    foreach (array_slice($todo, 0, 10) as [$m, $e, $known]) {
+        $title = trim(preg_replace('/\s+/u', ' ', (string)($e['title'] ?? 'Rendez-vous')));
+        $when = fmtVal('date', $e['date'] ?? '') . (!empty($e['time']) ? ' à ' . $e['time'] : '');
+        $subj = ($m === 'CANCEL' ? 'Annulé : ' : ($known ? 'Modifié : ' : '')) . mb_substr($title, 0, 80) . ' (' . $when . ')';
+        [$txt, $html] = buildAlert($who, DOC_LABEL['agenda'] ?? 'agenda', addedItems([], ['events' => [$e]]), $url);
+        if ($m === 'CANCEL' || $known) {
+            $t = $m === 'CANCEL' ? 'Ce rendez-vous est annulé.' : 'Ce rendez-vous a été modifié.';
+            $txt = "$t\n\n$title\n$when\n"; $html = '<div style="font-family:Arial,sans-serif;padding:16px"><p>' . h($t) . '</p>' . digestBlock($title, digestRow('Quand', $when) . digestRow('Qui', (string)($e['who'] ?? ''))) . '</div>';
+        }
+        foreach ($dests as $d) {
+            $extra = ['ORGANIZER;CN=QG de la famille:mailto:' . $from, 'ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:' . $d, 'STATUS:' . ($m === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED')];
+            $ev = icalEvent($e, $seq, $stamp, $stamp, $extra, $m !== 'CANCEL'); if (!$ev) continue;
+            $ics = implode('', array_map('icalFold', array_merge(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//QG famille//FR', 'CALSCALE:GREGORIAN', 'METHOD:' . $m], $ev, ['END:VCALENDAR'])));
+            $err = null; notifyMail($d, $subj, $txt, $err, $html, ['method' => $m, 'content' => $ics]);
+        }
+    }
+}
+function inviteFrom(): string {
+    $c = (config() ?: [])['smtp'] ?? null;
+    if (is_array($c) && !empty($c['host'])) return (string)($c['from'] ?: $c['user']);
+    return 'noreply@' . preg_replace('/[^a-z0-9.-]/i', '', preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'] ?? 'localhost'));
+}
+function buildIcal(): string {
     $lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//QG famille//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
         'X-WR-CALNAME:QG de la famille', 'X-WR-TIMEZONE:Europe/Paris', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
     $stamp = gmdate('Ymd\THis\Z');
@@ -348,34 +419,7 @@ function buildIcal(): string {
     $mod = gmdate('Ymd\THis\Z', strtotime((string)($ag['updated'] ?? 'now')) ?: time());
     $evs = $ag['data']['events'] ?? [];
     foreach (is_array($evs) ? $evs : [] as $e) {
-        if (!is_array($e) || empty($e['id']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['date'] ?? ''))) continue;
-        $date = $e['date']; $time = preg_match('/^\d{2}:\d{2}$/', (string)($e['time'] ?? '')) ? $e['time'] : '';
-        $endDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['endDate'] ?? '')) ? $e['endDate'] : '';
-        $endTime = preg_match('/^\d{2}:\d{2}$/', (string)($e['endTime'] ?? '')) ? $e['endTime'] : '';
-        $L = ['BEGIN:VEVENT', 'UID:' . $e['id'] . '@qg-famille', 'DTSTAMP:' . $stamp, 'LAST-MODIFIED:' . $mod, 'SEQUENCE:' . $seq];
-        if ($time === '') {
-            $d0 = new DateTimeImmutable($date); $d1 = new DateTimeImmutable($endDate !== '' && $endDate >= $date ? $endDate : $date);
-            $L[] = 'DTSTART;VALUE=DATE:' . $d0->format('Ymd'); $L[] = 'DTEND;VALUE=DATE:' . $d1->modify('+1 day')->format('Ymd');
-        } else {
-            $st = new DateTimeImmutable("$date $time", $tz);
-            if ($endTime !== '') $en = new DateTimeImmutable((($endDate !== '' && $endDate >= $date) ? $endDate : $date) . " $endTime", $tz);
-            elseif ($endDate !== '' && $endDate > $date) $en = new DateTimeImmutable("$endDate 23:59", $tz);
-            else $en = $st->modify('+1 hour');
-            if ($en <= $st) $en = $st->modify('+1 hour');
-            $L[] = 'DTSTART:' . $st->setTimezone($utc)->format('Ymd\THis\Z'); $L[] = 'DTEND:' . $en->setTimezone($utc)->format('Ymd\THis\Z');
-        }
-        $L[] = 'SUMMARY:' . icalEsc((($e['kind'] ?? '') === 'run' ? '🏃 ' : '') . mb_substr((string)($e['title'] ?? 'Sans titre'), 0, 120));
-        $desc = []; if (!empty($e['who']) && is_string($e['who'])) $desc[] = 'Pour : ' . $e['who'];
-        foreach (['km' => 'km', 'dplus' => 'm D+'] as $k => $u) if (!empty($e[$k]) && is_numeric($e[$k])) $desc[] = str_replace('.', ',', (string)$e[$k]) . " $u";
-        foreach (['place' => 'Lieu', 'lien' => 'Lien', 'note' => 'Note'] as $k => $lab) if (!empty($e[$k]) && is_string($e[$k])) $desc[] = "$lab : " . $e[$k];
-        if ($desc) $L[] = 'DESCRIPTION:' . icalEsc(implode("\n", $desc));
-        // Alertes du calendrier : 15 min avant et à l'heure (rdv avec heure) ; 8 h le jour même (journée entière)
-        $alarms = $time !== '' ? ['-PT15M' => 'Dans 15 minutes', 'PT0S' => 'Maintenant'] : ['PT8H' => "Aujourd'hui"];
-        foreach ($alarms as $trg => $lab) {
-            foreach (['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' . icalEsc($lab . ' : ' . mb_substr((string)($e['title'] ?? 'Rendez-vous'), 0, 80)), 'TRIGGER:' . $trg, 'END:VALARM'] as $l) $L[] = $l;
-        }
-        $L[] = 'END:VEVENT';
-        foreach ($L as $l) $lines[] = $l;
+        foreach (icalEvent($e, $seq, $mod, $stamp) as $l) $lines[] = $l;
     }
     $today = new DateTimeImmutable('today');
     $bd = readDoc('anniv')['data']['items'] ?? [];
@@ -655,7 +699,7 @@ if ($action === 'notify') {
     if ($role !== 'parent') out(403, ['error' => 'forbidden']);
     $view = function () use (&$cfg) {
         $s = $cfg['smtp'] ?? [];
-        return ['email' => implode(', ', notifyList($cfg)), 'smtp' => ['host' => $s['host'] ?? '', 'port' => (int)($s['port'] ?? 587), 'secure' => $s['secure'] ?? 'tls', 'user' => $s['user'] ?? '', 'from' => $s['from'] ?? '', 'has_pass' => !empty($s['pass'])]];
+        return ['cal' => !empty($cfg['notify_cal']), 'email' => implode(', ', notifyList($cfg)), 'smtp' => ['host' => $s['host'] ?? '', 'port' => (int)($s['port'] ?? 587), 'secure' => $s['secure'] ?? 'tls', 'user' => $s['user'] ?? '', 'from' => $s['from'] ?? '', 'has_pass' => !empty($s['pass'])]];
     };
     if ($method === 'GET') {
         $changed = false;
@@ -673,6 +717,7 @@ if ($action === 'notify') {
     foreach ($mails as $m) if (!filter_var($m, FILTER_VALIDATE_EMAIL) || strlen($m) > 120) out(400, ['error' => 'bad_email', 'message' => 'Adresse invalide : ' . mb_substr($m, 0, 60)]);
     unset($cfg['notify_email']);
     if (!$mails) unset($cfg['notify_emails']); else $cfg['notify_emails'] = $mails;
+    if (isset($b['cal'])) { if ($b['cal'] === true) $cfg['notify_cal'] = true; else unset($cfg['notify_cal']); }
     $in = is_array($b['smtp'] ?? null) ? $b['smtp'] : [];
     $host = trim((string)($in['host'] ?? ''));
     if ($host === '') unset($cfg['smtp']);
@@ -820,8 +865,11 @@ if ($method === 'POST') {
     rename($tmp, docPath($doc));
     flock($lock, LOCK_UN); fclose($lock);
     $dests = notifyList($cfg);
+    $invite = $dests && $doc === 'agenda' && !empty($cfg['notify_cal']);
     if ($dests && !in_array($doc, NO_ALERT_DOCS, true)) {
-        $added = addedItems(is_array($cur['data']) ? $cur['data'] : [], $data);
+        $forAlert = $data;
+        if ($invite) $forAlert['events'] = array_values(array_filter($data['events'] ?? [], fn($e) => is_array($e) && max((string)($e['date'] ?? ''), (string)($e['endDate'] ?? '')) < date('Y-m-d')));   // le reste part en invitation
+        $added = addedItems(is_array($cur['data']) ? $cur['data'] : [], $forAlert);
         if ($added) {
             $who = $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant');
             $url = 'https://' . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/';
@@ -831,6 +879,9 @@ if ($method === 'POST') {
     }
     $dev = preg_replace('/[^a-f0-9]/', '', (string)($_SERVER['HTTP_X_QG_DEV'] ?? ''));
     $oldData = is_array($cur['data']) ? $cur['data'] : [];
-    outThen(['version' => $next['version']], fn() => pushAfterSave($doc, $oldData, $data, (string)$role, $kid, $dev));
+    outThen(['version' => $next['version']], function () use ($doc, $oldData, $data, $role, $kid, $dev, $invite, $dests, $next) {
+        pushAfterSave($doc, $oldData, $data, (string)$role, $kid, $dev);
+        if ($invite) sendInvites($dests, $oldData, $data, (int)$next['version'], $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant'));
+    });
 }
 out(405, ['error' => 'method']);

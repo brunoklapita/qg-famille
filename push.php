@@ -235,7 +235,7 @@ function pushScheduled(?DateTimeImmutable $now = null): void {
     $events = readDoc('agenda')['data']['events'] ?? [];
     $tomorrow = $today->modify('+1 day')->format('Y-m-d');
     foreach (is_array($events) ? $events : [] as $e) {
-        if (!is_array($e) || empty($e['id']) || empty($e['date'])) continue;
+        if (!is_array($e) || empty($e['id']) || empty($e['date']) || ($e['remind'] ?? '') === 'none') continue;
         $title = mb_substr((string)($e['title'] ?? ''), 0, 50);
         if (!empty($e['time']) && $e['date'] === $today->format('Y-m-d') && preg_match('/^(\d{1,2}):(\d{2})$/', (string)$e['time'], $m)) {
             $start = $today->setTime((int)$m[1], (int)$m[2]);
