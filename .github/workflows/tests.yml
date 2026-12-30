@@ -7,11 +7,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mise-en-ligne
-  cancel-in-progress: false
+  group: qg-${{ github.ref }}
+  cancel-in-progress: true   # un nouvel envoi remplace un essai en cours ou coincé
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       matrix:
@@ -30,7 +30,7 @@ jobs:
   mise-en-ligne:
     needs: tests
     if: github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
