@@ -83,13 +83,6 @@ La carte **Agenda sur ton téléphone / Outlook** donne un lien d'abonnement ave
 
 **Pour avoir de vrais rappels** : Outlook et Google ignorent en général ceux d'un calendrier abonné. Coche **📅 Mettre les rendez-vous dans le calendrier de ces adresses** dans **✨ Plus → 📧 Alertes e-mail** : chaque rendez-vous ajouté, modifié ou supprimé part alors en invitation, avec le rappel choisi dans le formulaire. Pour chaque adresse, choisis tous les rendez-vous, ou seulement ceux d'une personne et de toute la famille. Pour éviter les doublons, prends dans la carte **📆** un lien d'abonnement sans les invitations déjà reçues par cette adresse.
 
-## ✨ Claude (facultatif, parents)
-
-- **Rendez-vous** : une phrase ou la photo d'un mot de l'école, et Claude propose. Tu coches, tu corriges, tu ajoutes.
-- **Menus** : une semaine composée selon le stock et l'agenda.
-- **Réglage** : **✨ Plus → Claude dans le QG**, avec une clé API de [platform.claude.com](https://platform.claude.com). Elle est facturée à l'usage, à part de l'abonnement Claude. 40 demandes par jour au plus (`AI_DAILY` dans `ai.php`).
-- **Envoyé à Anthropic** : ta phrase, ta photo et les prénoms ; pour les menus, le stock et l'agenda de la semaine. Jamais les listes de Noël. La clé reste sur le serveur.
-
 ## 🕰️ Revenir en arrière
 
 **✨ Plus → Revenir en arrière** : le QG garde les versions des 30 derniers jours de chaque partie (une toutes les 10 minutes au plus, et toujours avant une suppression). Revenir à une version garde aussi l'état d'avant.
@@ -117,4 +110,4 @@ La carte **Agenda sur ton téléphone / Outlook** donne un lien d'abonnement ave
 - Travaille sur la branche **`dev`**, jamais directement sur `main` : à chaque envoi, GitHub lance les tests, puis recopie `dev` sur `main` s'ils passent. OVH déploie `main`.
 - Tests en local : `python3 tests/test_api.py` et `python3 tests/test_ecrans.py` (PHP, Chrome et `pip install playwright`).
 - À chaque version, change le numéro dans `version.json` **et** les `?v=` d'`index.html` ; un test le vérifie.
-- Code : `api.php` (données, comptes, e-mails), `push.php` (notifications), `ai.php` (Claude), `js/` et `app.css` (écrans).
+- Code : `api.php` (données, comptes, e-mails), `push.php` (notifications), `js/` et `app.css` (écrans).

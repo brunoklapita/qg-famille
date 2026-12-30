@@ -1,5 +1,5 @@
-"""Démarre une copie du QG avec de fausses données, un faux serveur de messagerie et un faux Claude."""
-import base64, http.server, json, os, pathlib, shutil, socket, subprocess, tempfile, threading, time, urllib.error, urllib.request
+"""Démarre une copie du QG avec de fausses données et un faux serveur de messagerie."""
+import json, os, pathlib, shutil, socket, subprocess, tempfile, threading, time, urllib.error, urllib.request
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 PARENT, MALO, DORIS = 'code-parents', 'code-malo', 'code-doris'
@@ -28,27 +28,9 @@ class FauxMail:
             else: dit(b'250 ok')
         c.close()
 
-class FauxClaude:
-    """Répond ce qu'on met dans .reponse et garde les demandes reçues dans .demandes."""
-    def __init__(self):
-        moi = self; self.demandes = []; self.reponse = {}; self.stop = 'end_turn'; self.code = 200
-        class H(http.server.BaseHTTPRequestHandler):
-            def log_message(self, *a): pass
-            def _rend(self, code, j):
-                b = json.dumps(j).encode(); self.send_response(code); self.send_header('content-length', str(len(b))); self.end_headers(); self.wfile.write(b)
-            def do_GET(self):
-                bon = self.headers.get('x-api-key') == 'sk-ant-' + 'a' * 30
-                self._rend(200 if bon else 401, {'id': 'x'} if bon else {'error': {'message': 'invalid x-api-key'}})
-            def do_POST(self):
-                moi.demandes.append(json.loads(self.rfile.read(int(self.headers['content-length']))))
-                if moi.code != 200: return self._rend(moi.code, {'error': {'message': 'Your credit balance is too low'}})
-                self._rend(200, {'stop_reason': moi.stop, 'usage': {'input_tokens': 10, 'output_tokens': 5}, 'content': [{'type': 'text', 'text': json.dumps(moi.reponse)}]})
-        self.srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); self.port = self.srv.server_port
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-
 class Qg:
     def __init__(self, workers=4):
-        self.dir = pathlib.Path(tempfile.mkdtemp(prefix='qg-test-')); self.mail = FauxMail(); self.claude = FauxClaude()
+        self.dir = pathlib.Path(tempfile.mkdtemp(prefix='qg-test-')); self.mail = FauxMail()
         shutil.copytree(RACINE, self.dir / 'site', ignore=shutil.ignore_patterns('.git', '.github', 'tests'))
         self.site = self.dir / 'site'; self.data = self.site / 'data'
         for f in self.data.iterdir():
@@ -57,7 +39,7 @@ class Qg:
         self.conf = {'parent_hash': h(PARENT), 'kids': [{'name': 'Malo', 'hash': h(MALO)}, {'name': 'Doris', 'hash': h(DORIS)}], 'cron_key': 'c' * 32, 'ical_key': 'i' * 32}
         self.config()
         self.port = port_libre(); self.url = f'http://127.0.0.1:{self.port}/'
-        self.env = {**os.environ, 'PHP_CLI_SERVER_WORKERS': str(workers), 'QG_AI_URL': f'http://127.0.0.1:{self.claude.port}'}
+        self.env = {**os.environ, 'PHP_CLI_SERVER_WORKERS': str(workers)}
         self.log = open(self.dir / 'php.log', 'w')
         self.php = subprocess.Popen(['php', '-S', f'127.0.0.1:{self.port}', '-t', str(self.site)], stdout=self.log, stderr=self.log, env=self.env)
         for _ in range(100):
@@ -84,7 +66,7 @@ class Qg:
     def alertes_php(self):
         self.log.flush(); return [l for l in (self.dir / 'php.log').read_text().splitlines() if any(m in l for m in ('Warning', 'Fatal', 'Deprecated', 'Notice'))]
     def stop(self):
-        self.php.terminate(); self.php.wait(); self.log.close(); self.mail.s.close(); self.claude.srv.shutdown(); self.claude.srv.server_close(); shutil.rmtree(self.dir, ignore_errors=True)
+        self.php.terminate(); self.php.wait(); self.log.close(); self.mail.s.close(); shutil.rmtree(self.dir, ignore_errors=True)
 
 class Client:
     def __init__(self, qg): self.qg = qg; self.cookie = ''
@@ -104,5 +86,3 @@ class Client:
     def ecris(self, doc, data, version=None):
         if version is None: version = self.get('doc=' + doc)[1]['version']
         return self.post('doc=' + doc, {'data': data, 'version': version})
-
-IMAGE = base64.b64encode(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC')).decode()

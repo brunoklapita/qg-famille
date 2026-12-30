@@ -12,13 +12,12 @@ function mealCard(key,r,showSlot){
     <div class="info">
       ${showSlot?`<div class="slot">${SLOTNAME[key.split("_")[1]]}</div>`:""}
       <div class="name">${esc(r.n)}</div>
-      <div class="meta">⏱️ ${esc(r.m)} min · ${esc(r.a)} ${r.claude?'<span class="tag claude">idée de Claude</span>':""}${r.url?'<span class="tag">Cookidoo</span>':""}${typeof inStock==="function"&&(inStock(r.n)||r.ing.some(x=>inStock(x[0])))?'<span class="tag">🧊 en stock</span>':""}</div>
+      <div class="meta">⏱️ ${esc(r.m)} min · ${esc(r.a)} ${r.url?'<span class="tag">Cookidoo</span>':""}${typeof inStock==="function"&&(inStock(r.n)||r.ing.some(x=>inStock(x[0])))?'<span class="tag">🧊 en stock</span>':""}</div>
       ${isOpen?`<div class="recipe"><b>Ingrédients (pour 4)</b><ul>${r.ing.map(i=>`<li>${esc(i[0])}${i[1]?" – "+esc(i[1]):""}</li>`).join("")}</ul>${r.url&&/^https:\/\/cookidoo\.fr\//.test(r.url)?`<a class="btn tiny" style="display:inline-block;margin-top:8px;text-decoration:none" href="${esc(r.url)}" target="_blank" rel="noopener">🤖 Ouvrir la recette guidée sur Cookidoo</a><div class="muted small" style="margin-top:4px">≈ 10 min de prépa, le Thermomix fait le reste.</div>`:`<b>Recette</b><ol>${r.st.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>`}</div>`:""}
     </div>
     <div class="acts">
       <button class="iconbtn" title="Voir la recette" data-open="${key}">${isOpen?"▴":"📖"}</button>
       <button class="iconbtn" title="Changer" data-swap="${key}">🎲</button>
-      ${AI?`<button class="iconbtn" title="Demander une idée à Claude" data-claude="${key}">✨</button>`:""}
     </div>
   </div>`;
 }
@@ -135,12 +134,11 @@ function undoToast(msg,doc,before){const el=$("#toast");el.innerHTML=`<span>${es
 function go(tab){document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
   document.querySelectorAll("section.view").forEach(s=>s.classList.toggle("on",s.id==="v-"+tab));window.scrollTo({top:0,behavior:"smooth"})}
 document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-tab],[data-go],[data-open],[data-swap],[data-claude],[data-delev],[data-delextra]");if(!t)return;
+  const t=e.target.closest("[data-tab],[data-go],[data-open],[data-swap],[data-delev],[data-delextra]");if(!t)return;
   if(t.dataset.tab)go(t.dataset.tab);
   else if(t.dataset.go){e.preventDefault();go(t.dataset.go)}
   else if(t.dataset.open){open[t.dataset.open]=!open[t.dataset.open];renderMenus()}
   else if(t.dataset.swap)swapSlot(t.dataset.swap);
-  else if(t.dataset.claude)claudeSlot(t.dataset.claude,t);
   else if(t.dataset.delev){const _b=snap("agenda");state.agenda.events=state.agenda.events.filter(x=>x.id!==t.dataset.delev);save("agenda");render();undoToast("Événement supprimé","agenda",_b)}
   else if(t.dataset.delextra){e.preventDefault();const _b=snap("courses");state.courses.extras=state.courses.extras.filter(x=>x.id!==t.dataset.delextra);save("courses");render();undoToast("Article supprimé","courses",_b)}
 });

@@ -10,7 +10,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Le QG de la famille</title>
-<link rel="stylesheet" href="app.css?v=1.26.0">
+<link rel="stylesheet" href="app.css?v=1.26.1">
 </head>
 <body class="locked">
 <div class="wrap">
@@ -59,7 +59,6 @@
         <button class="btn tiny ghost" data-print="1" title="Imprimer les menus">🖨️</button>
         <button class="btn tiny sun" id="genWeek">🎲 Nouvelle semaine</button>
       </div>
-      <div class="ai-only" style="margin:8px 0"><div class="row" style="gap:8px"><input type="text" id="aiWish" maxlength="300" aria-label="Un souhait pour la semaine" placeholder="Un souhait ? Plus de poisson…" style="flex:1;min-width:0"><button type="button" class="btn tiny" id="aiWeek">✨ Proposer</button></div><div id="aiMenuOut"></div></div>
       <div class="muted small" id="weekLabel"></div>
       <div class="muted small" style="margin-top:4px" id="seasonInfo"></div>
     </div>
@@ -88,14 +87,6 @@
   <section class="view" id="v-agenda">
     <div class="card">
       <div class="row"><h2 style="margin:0">📅 Planning familial</h2><span class="spacer"></span><button class="btn tiny ghost" data-print="1" title="Imprimer le planning">🖨️</button><button class="btn tiny" id="evToggle">＋ Nouvel événement</button></div>
-      <div class="ai-only" style="margin-top:12px">
-        <form id="aiEvForm">
-          <label class="small" style="font-weight:800" for="aiText">✨ Dis-le à Claude, ou prends une photo</label>
-          <textarea id="aiText" rows="2" maxlength="2000" placeholder="Dentiste Malo mardi à 17 h 30"></textarea>
-          <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px"><label class="btn tiny ghost" style="cursor:pointer">📷 Photo<input type="file" id="aiPhoto" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px"></label><span class="small" id="aiPhotoName"></span><button type="button" class="btn tiny ghost" id="aiPhotoDel" hidden>Retirer</button><span class="spacer"></span><button class="btn tiny" id="aiGo">Proposer</button></div>
-        </form>
-        <div id="aiEvOut"></div>
-      </div>
       <div id="evFormWrap" style="margin-top:12px">
       <form class="form" id="addEvent">
         <div class="full chips" id="evKind" role="group" aria-label="Type d'événement" style="margin:0">
@@ -156,16 +147,6 @@
       <button class="tile" data-go="sorties"><span class="ic">🗺️</span><b>Sorties en famille</b><span id="tileSorties" class="muted small"></span></button>
       <button class="tile" data-go="voeux"><span class="ic">🎅</span><b>Liste au Père Noël</b><span id="tileVoeux" class="muted small"></span></button>
       <button class="tile" data-go="anniv"><span class="ic">🎂</span><b>Anniversaires</b><span id="tileAnniv" class="muted small"></span></button>
-    </div>
-    <div class="card parent-only" style="margin-top:14px">
-      <h2>✨ Claude dans le QG</h2>
-      <div class="muted small">Ajoute un rendez-vous avec une phrase ou une photo, et reçois une proposition de menus. Il faut une clé API Anthropic (platform.claude.com), facturée à l'usage, à part de l'abonnement Claude. Ce que tu écris, la photo, et pour les menus le stock et l'agenda de la semaine sont envoyés à Anthropic. Jamais les listes de Noël.</div>
-      <form class="form" id="aiForm" style="margin-top:10px">
-        <label class="full">Clé API<input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-…" required></label>
-        <button class="btn full" id="aiSave" type="submit">Enregistrer la clé</button>
-      </form>
-      <div class="muted small" id="aiInfo" style="margin-top:6px"></div>
-      <button type="button" class="btn tiny ghost" id="aiDel" style="margin-top:6px" hidden>Supprimer la clé</button>
     </div>
     <div class="card parent-only" style="margin-top:14px">
       <h2>🔑 Codes des enfants</h2>
@@ -435,14 +416,13 @@
   <div class="small" id="loginErr" style="color:var(--coral);font-weight:700;margin-top:8px"></div>
 </form></div>
 
-<script src="js/recettes.js?v=1.26.0"></script>
-<script src="js/donnees.js?v=1.26.0"></script>
-<script src="js/ecrans.js?v=1.26.0"></script>
-<script src="js/maison.js?v=1.26.0"></script>
-<script src="js/agenda.js?v=1.26.0"></script>
-<script src="js/reglages.js?v=1.26.0"></script>
-<script src="js/securite.js?v=1.26.0"></script>
-<script src="js/claude.js?v=1.26.0"></script>
-<script src="js/envoi.js?v=1.26.0"></script>
+<script src="js/recettes.js?v=1.26.1"></script>
+<script src="js/donnees.js?v=1.26.1"></script>
+<script src="js/ecrans.js?v=1.26.1"></script>
+<script src="js/maison.js?v=1.26.1"></script>
+<script src="js/agenda.js?v=1.26.1"></script>
+<script src="js/reglages.js?v=1.26.1"></script>
+<script src="js/securite.js?v=1.26.1"></script>
+<script src="js/envoi.js?v=1.26.1"></script>
 </body>
 </html>

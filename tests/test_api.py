@@ -1,7 +1,7 @@
 import datetime as dt, email, json, pathlib, re, subprocess, sys, unittest
 from email.header import decode_header, make_header
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from outils import DORIS, IMAGE, MALO, PARENT, RACINE, Qg
+from outils import DORIS, MALO, PARENT, RACINE, Qg
 
 J = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
 ev = lambda i, t='Dentiste', n=10, **k: {'id': i, 'title': t, 'date': J(n), 'time': '17:00', 'who': 'Toute la famille', 'whos': [], **k}
@@ -17,7 +17,7 @@ class Base(unittest.TestCase):
 class Acces(Base):
     def test_sans_code_rien_ne_sort(self):
         c = self.q.client()
-        for q in ('doc=agenda', 'doc=noel', 'action=me', 'action=backup', 'action=notify', 'action=history&name=agenda', 'action=ai_cfg'):
+        for q in ('doc=agenda', 'doc=noel', 'action=me', 'action=backup', 'action=notify', 'action=history&name=agenda'):
             self.assertEqual(c.get(q)[0], 401, q)
         self.assertEqual(c.get('action=cron')[0], 403); self.assertEqual(c.get('action=ical&key=faux')[0], 403)
     def test_csrf(self):
@@ -26,8 +26,8 @@ class Acces(Base):
         c = self.q.client(MALO); self.assertEqual(c.get('action=me')[1], {'role': 'enfant', 'kid': 'Malo'})
         self.assertEqual(c.get('doc=noel')[0], 403)
         for d in ('menu', 'stock', 'maison', 'anniv', 'noel'): self.assertEqual(c.post('doc=' + d, {'data': {'items': []}, 'version': 0})[0], 403, d)
-        for a in ('kids', 'notify', 'backup', 'icalkey', 'history&name=agenda', 'ai_cfg'): self.assertEqual(c.get('action=' + a)[0], 403, a)
-        for a in ('restore', 'digest', 'update', 'parentcode', 'logoutall', 'ai_event', 'ai_menu', 'ai_recipe', 'history'): self.assertEqual(c.post('action=' + a, {})[0], 403, a)
+        for a in ('kids', 'notify', 'backup', 'icalkey', 'history&name=agenda'): self.assertEqual(c.get('action=' + a)[0], 403, a)
+        for a in ('restore', 'digest', 'update', 'parentcode', 'logoutall', 'history'): self.assertEqual(c.post('action=' + a, {})[0], 403, a)
     def test_enfant_ne_supprime_pas_de_rendez_vous(self):
         self.q.pose('agenda', {'events': [ev('a'), ev('b')]}); c = self.q.client(MALO)
         self.assertEqual(c.ecris('agenda', {'events': [ev('a')]})[0], 403)
@@ -128,35 +128,6 @@ class Cron(Base):
         self.assertTrue(any('Ta semaine' in x for x in s)); self.assertTrue(any('auvegarde' in x for x in s), s)
     def test_cron_web(self):
         c = self.q.client(); self.assertEqual(c.get('action=cron&key=' + 'c' * 32)[0], 200)
-
-class Claude(Base):
-    CLE = 'sk-ant-' + 'a' * 30
-    def branche(self): c = self.q.client(PARENT); s, j = c.post('action=ai_cfg', {'key': self.CLE}); self.assertEqual((s, j['has_key']), (200, True)); return c
-    def test_cle(self):
-        c = self.q.client(PARENT); self.assertEqual(c.post('action=ai_event', {'text': 'x'})[0], 409)
-        self.assertEqual(c.post('action=ai_cfg', {'key': 'nimporte'})[0], 400); self.assertEqual(c.post('action=ai_cfg', {'key': 'sk-ant-' + 'b' * 30})[0], 400)
-        c = self.branche(); self.assertNotIn('sk-ant', json.dumps(c.get('action=ai_cfg')[1])); self.assertNotIn('sk-ant', json.dumps(c.get('action=backup')[1]))
-        self.assertFalse(c.post('action=ai_cfg', {'key': ''})[1]['has_key'])
-    def test_rendez_vous(self):
-        c = self.branche(); self.q.claude.reponse = {'question': '', 'events': [
-            {'title': 'Dentiste', 'date': J(3), 'time': '17:30', 'endDate': '', 'endTime': '', 'who': ['malo', 'Inconnu']},
-            {'title': 'Faux', 'date': '2027-02-31', 'time': '', 'endDate': '', 'endTime': '', 'who': []}, {'title': 'Fin avant', 'date': J(4), 'time': '18:00', 'endDate': J(1), 'endTime': '09:00', 'who': []}]}
-        s, j = c.post('action=ai_event', {'text': 'dentiste Malo', 'image': IMAGE, 'people': ['Bruno', 'Malo']}); self.assertEqual(s, 200)
-        self.assertEqual(j['events'], [{'title': 'Dentiste', 'date': J(3), 'time': '17:30', 'endDate': '', 'endTime': '', 'who': ['Malo']}, {'title': 'Fin avant', 'date': J(4), 'time': '18:00', 'endDate': '', 'endTime': '', 'who': []}])
-        d = self.q.claude.demandes[0]; self.assertEqual([b['type'] for b in d['messages'][0]['content']], ['image', 'text']); self.assertNotIn('temperature', d)
-        self.assertFalse(self.q.data.joinpath('agenda.json').exists())                      # proposer n'enregistre rien
-        self.assertEqual(c.post('action=ai_event', {'image': 'pasuneimage'})[0], 400)
-    def test_menus_sans_noel(self):
-        c = self.branche(); self.q.pose('noel', {'gifts': [{'id': 'g', 'idee': 'SECRET'}]}); self.q.pose('voeux', {'items': [{'id': 'v', 'titre': 'SECRET', 'pour': 'Malo'}]}); self.q.pose('stock', {'items': [{'id': 's', 'name': 'Steaks'}]})
-        self.q.claude.reponse = {'meals': [{'slot': 'lun_d', 'recipe': 'WOK', 'why': 'rapide'}, {'slot': 'mar_d', 'recipe': 'wok', 'why': 'répété'}, {'slot': 'xxx', 'recipe': 'carbo', 'why': ''}]}
-        corps = {'slots': [{'key': 'lun_d', 'date': J(1), 'label': 'Lundi soir', 'type': 'semaine'}, {'key': 'mar_d', 'date': J(2), 'label': 'Mardi soir', 'type': 'semaine'}], 'recipes': [{'id': 'wok', 'n': 'Wok', 'm': 18, 'type': 'semaine'}, {'id': 'carbo', 'n': 'Carbo', 'm': 15, 'type': 'semaine'}]}
-        s, j = c.post('action=ai_menu', corps); self.assertEqual((s, j), (200, {'meals': {'lun_d': {'id': 'wok', 'why': 'rapide'}}}))
-        d = json.dumps(self.q.claude.demandes[0], ensure_ascii=False); self.assertIn('Steaks', d); self.assertNotIn('SECRET', d)
-    def test_pannes_et_limite(self):
-        c = self.branche(); e = lambda: c.post('action=ai_event', {'text': 'x', 'people': []})
-        self.q.claude.reponse = {'events': [], 'question': ''}; self.q.claude.stop = 'max_tokens'; self.assertEqual(e()[0], 502)
-        self.q.claude.stop = 'refusal'; self.assertEqual(e()[1]['error'], 'refusal'); self.q.claude.code = 400; self.assertIn('crédit', e()[1]['message'])
-        self.q.data.joinpath('ai.json').write_text(json.dumps({'day': dt.date.today().isoformat(), 'n': 40, 'tokens': 0})); n = len(self.q.claude.demandes); self.assertEqual(e()[0], 429); self.assertEqual(len(self.q.claude.demandes), n)
 
 class Fichiers(unittest.TestCase):
     def test_versions_alignees(self):

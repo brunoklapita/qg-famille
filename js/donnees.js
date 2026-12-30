@@ -26,7 +26,7 @@ function generateWeek(){
   const sem=weekPool(), we=shuffle(seasonPool("weekend"));
   const slots={};let i=0,j=0;
   allSlots().forEach(k=>{slots[k]=slotType(k)==="semaine"?sem[i++].id:we[j++].id});
-  // garder les recettes Claude encore utilisées : aucune après une nouvelle semaine
+  // garder les recettes ajoutées encore utilisées : aucune après une nouvelle semaine
   state.menu={weekStart:thisMonday,slots,custom:{},v:3};
   state.courses.checked={};
   save("menu");save("courses");render();
@@ -111,7 +111,6 @@ function start(role,kid){
   });
   if(role==="parent")setTimeout(()=>checkUpdate(true),2500);
   if(role==="parent"){setTimeout(loadKids,800);setTimeout(loadNotify,900);setTimeout(loadIcal,1000)}
-  loadAi();
   if(!start._t){start._t=setInterval(poll,15000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)poll()})}
 }
 $("#loginForm").onsubmit=async e=>{e.preventDefault();const code=$("#loginCode").value;$("#loginBtn").disabled=true;

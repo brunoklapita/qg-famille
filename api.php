@@ -109,7 +109,6 @@ function codeMark(array $cfg, string $role, ?string $kid): ?string {
 }
 
 require __DIR__ . '/push.php';
-require __DIR__ . '/ai.php';
 
 $cfg = config();
 if ($cfg === null) out(503, ['error' => 'not_configured', 'message' => "Ouvre setup.php pour choisir les codes."]);
@@ -226,7 +225,7 @@ if (($action === 'parentcode' || $action === 'logoutall') && $method === 'POST')
     session_regenerate_id(true); $_SESSION['mark'] = codeMark($cfg, 'parent', null);   // cet appareil reste connecté
     out(200, ['ok' => true]);
 }
-session_write_close();   // la suite peut durer (e-mails, Claude) : ne pas bloquer les autres requêtes de l'appareil
+session_write_close();   // la suite peut durer (e-mails) : ne pas bloquer les autres requêtes de l'appareil
 if ($action === 'me') outThen(['role' => $role, 'kid' => $kid], fn() => runDaily($cfg));
 
 /* --- Envoi d'e-mail (alertes) --- */
@@ -757,8 +756,6 @@ if ($action === 'history') {
     if (!$v) out(500, ['error' => 'write', 'message' => 'Écriture impossible dans data/.']);
     out(200, ['version' => $v]);
 }
-
-if (strncmp($action, 'ai_', 3) === 0) aiAction($action, $method, $cfg, (string)$role);
 
 /* --- Notifications push (chaque appareil s'abonne lui-même) --- */
 function outThen(array $payload, callable $after): void {   // répond tout de suite, envoie les push ensuite
