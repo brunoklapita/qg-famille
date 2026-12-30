@@ -1,3 +1,4 @@
 data/*
 !data/.htaccess
 *.zip
+__pycache__/
