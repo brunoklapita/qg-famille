@@ -38,8 +38,8 @@ class Ecrans(unittest.TestCase):
         self.q.pose('agenda', {'events': [ev('a', x, 0, who=x, whos=[x], place=x, lien='javascript:alert(3)', kind='run'), ev('b', '10 km ' + x, -5)], 'people': [x]})
         self.q.pose('courses', {'checked': {}, 'extras': [{'id': 'c', 'n': x, 'name': x, 'q': x}]}); self.q.pose('stock', {'items': [{'id': 's', 'name': x, 'qty': x, 'zone': 'congelo'}]}); self.q.pose('anniv', {'items': [{'id': 'n', 'name': x, 'date': '2000-01-01'}]})
         self.q.pose('voeux', {'items': [{'id': 'v', 'pour': x, 'titre': x, 'lien': 'javascript:alert(4)', 'prix': 1}]}); self.q.pose('sorties', {'items': [{'id': 'o', 'title': x, 'name': x, 'lieu': x, 'type': x, 'note': x}]})
-        g = self.page(PARENT)
-        for o in ('home', 'menus', 'courses', 'agenda', 'run', 'plus'): self.onglet(g, o); g.wait_for_timeout(150)
+        g = self.page(PARENT); self.assertEqual(g.locator('nav.tabs button').count(), 5); self.photo(g, 'accueil')
+        for o in ('home', 'menus', 'agenda', 'run', 'plus'): self.onglet(g, o); g.wait_for_timeout(150)
         for b in g.evaluate("[...new Set([...document.querySelectorAll('[data-go]')].map(b=>b.dataset.go))]"): g.evaluate("v=>go(v)", b); g.wait_for_timeout(100)
         self.assertEqual(g.evaluate("document.querySelectorAll('img[src=x],a[href^=\"javascript\"]').length"), 0)
     def test_historique_et_code(self):

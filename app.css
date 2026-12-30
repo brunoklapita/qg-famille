@@ -126,11 +126,6 @@ nav.tabs button{position:relative}
 .badge{position:absolute;top:2px;right:10px;background:var(--coral);color:#fff;font-size:.66rem;font-weight:800;min-width:18px;height:18px;line-height:18px;border-radius:9px;padding:0 5px}
 .badge:empty{display:none}
 .progress{height:8px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:10px}.progress div{height:100%;background:var(--leaf);border-radius:99px;transition:width .3s}
-details.caddie{margin-top:14px;border-top:1px dashed var(--line);padding-top:10px}
-details.caddie summary{cursor:pointer;font-weight:800;color:var(--leaf);list-style:none;display:flex;align-items:center;gap:6px;min-height:40px}
-details.caddie summary::-webkit-details-marker{display:none}
-details.caddie summary::after{content:"▾";margin-left:auto;color:var(--muted)}
-details.caddie[open] summary::after{content:"▴"}
 .daytitle{font-weight:800;font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:14px 0 2px}
 .daytitle:first-child{margin-top:0}.daytitle.today{color:var(--coral)}
 .ev .hour{min-width:52px;font-weight:800;color:var(--sea);font-size:.92rem}
@@ -145,7 +140,7 @@ details.caddie[open] summary::after{content:"▴"}
   @page{size:A4;margin:12mm}
   html,body{background:#fff!important;color:#111;font-size:11pt}
   body.locked .wrap{filter:none}
-  nav.tabs,.toast,#login,.sheet,#syncPill,#logoutBtn,.btn,.iconbtn,.del,.back,#evFormWrap,form,.chips,#seasonInfo,#hello,.no-print,details.caddie{display:none!important}
+  nav.tabs,.toast,#login,.sheet,#syncPill,#logoutBtn,.btn,.iconbtn,.del,.back,#evFormWrap,form,.chips,#seasonInfo,#hello,.no-print{display:none!important}
   .print-only{display:block}
   .wrap{max-width:none;padding:0}
   header.top{margin:0 0 5mm;padding-bottom:3mm;border-bottom:2px solid #111;align-items:flex-end}

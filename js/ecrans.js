@@ -35,42 +35,6 @@ function renderMenus(){
       ${sl.map(s=>{const key=k+"_"+s,r=recipe(state.menu.slots[key]);return r?mealCard(key,r,sl.length>1):""}).join("")}</div>`;
   }).join("");
 }
-function shoppingItems(){
-  const map={};
-  Object.values(state.menu.slots).forEach(id=>{const r=recipe(id);if(!r)return;
-    r.ing.forEach(([n,q,ray])=>{if(/^(baguette|pain)/i.test(n))return;const key=n.toLowerCase();if(!map[key])map[key]={key:"i:"+key,n,ray,q:[],from:[]};if(q)map[key].q.push(q);map[key].from.push(r.n)})});
-  return Object.values(map);
-}
-function renderCourses(){
-  const items=shoppingItems();
-  const order=[F,V,C,B,E,S];
-  let html="",caddie="",left=0,total=0,inCaddie=0;
-  const row=(cls,attr,checked,name,right)=>`<label class="check ${cls}"><input type="checkbox" ${attr} ${checked?"checked":""}><span class="lbl">${esc(name)}</span>${right}</label>`;
-  order.forEach(ray=>{
-    const list=items.filter(i=>i.ray===ray).sort((a,b)=>a.n.localeCompare(b.n));
-    let part="";
-    list.forEach(i=>{const st=typeof inStock==="function"&&inStock(i.n);if(st)return;
-      total++;const done=!!state.courses.checked[i.key];
-      const r=row(done?"done":"",`data-chk="${esc(i.key)}"`,done,i.n,`<span class="qty">${esc(i.q.join(" + "))}</span>`);
-      if(done){inCaddie++;caddie+=r}else{left++;part+=r}});
-    if(part)html+=`<div class="aisle">${ray}</div>`+part;
-  });
-  let extra="";
-  state.courses.extras.forEach(x=>{total++;const r=row(x.done?"done":"",`data-extra="${esc(x.id)}"`,x.done,x.name,`<button class="del" data-delextra="${esc(x.id)}" title="Supprimer">✕</button>`);
-    if(x.done){inCaddie++;caddie+=r}else{left++;extra+=r}});
-  if(extra)html+=`<div class="aisle">Ajouts à la main</div>`+extra;
-  const stocked=items.filter(i=>typeof inStock==="function"&&inStock(i.n));
-  if(stocked.length)html+=`<div class="aisle">🧊 Déjà à la maison</div>`+stocked.map(i=>`<div class="check instock"><span>🧊</span><span class="lbl">${esc(i.n)}</span><span class="qty">${esc(inStock(i.n).name)}</span></div>`).join("");
-  if(!left)html=`<div class="empty">🎉 Tout est dans le caddie ! Direction la caisse.</div>`+html;
-  if(inCaddie)html+=`<details class="caddie"><summary>✅ Dans le caddie (${inCaddie})</summary>${caddie}${state.courses.extras.some(x=>x.done)?'<div class="row" style="margin-top:8px"><button class="btn tiny ghost" id="clearDone">🧹 Effacer les ajouts cochés</button></div>':""}</details>`;
-  $("#shopList").innerHTML=html;
-  const pct=total?Math.round(inCaddie/total*100):0;
-  $("#shopBar").style.width=pct+"%";$("#homeShopBar").style.width=pct+"%";
-  $("#shopCount").textContent=`${inCaddie} / ${total}`;
-  $("#navShop").textContent=left?String(left):"";
-  $("#homeShopCount").textContent=left;
-  $("#homeShopTxt").textContent=left>1?"articles à acheter":left===1?"article à acheter":"tout est dans le caddie 🎉";
-}
 function upcoming(){
   const t=ymd(new Date());
   return state.agenda.events.filter(e=>(e.endDate||e.date)>=t)
@@ -122,7 +86,7 @@ function renderHome(){
   const h=new Date().getHours();
   $("#hello").textContent=(h<12?"Bonjour":h<18?"Bon après-midi":"Bonsoir")+(ROLE==="enfant"?" "+(KID||"la team")+" 👋 · ":" 👋 · ")+fmtDay(new Date());
 }
-function render(){renderHome();renderMenus();renderCourses();renderAgenda()}
+function render(){renderHome();renderMenus();renderAgenda()}
 
 
 /* ===== Annuler une suppression ===== */
@@ -134,28 +98,15 @@ function undoToast(msg,doc,before){const el=$("#toast");el.innerHTML=`<span>${es
 function go(tab){document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
   document.querySelectorAll("section.view").forEach(s=>s.classList.toggle("on",s.id==="v-"+tab));window.scrollTo({top:0,behavior:"smooth"})}
 document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-tab],[data-go],[data-open],[data-swap],[data-delev],[data-delextra]");if(!t)return;
+  const t=e.target.closest("[data-tab],[data-go],[data-open],[data-swap],[data-delev]");if(!t)return;
   if(t.dataset.tab)go(t.dataset.tab);
   else if(t.dataset.go){e.preventDefault();go(t.dataset.go)}
   else if(t.dataset.open){open[t.dataset.open]=!open[t.dataset.open];renderMenus()}
   else if(t.dataset.swap)swapSlot(t.dataset.swap);
   else if(t.dataset.delev){const _b=snap("agenda");state.agenda.events=state.agenda.events.filter(x=>x.id!==t.dataset.delev);save("agenda");render();undoToast("Événement supprimé","agenda",_b)}
-  else if(t.dataset.delextra){e.preventDefault();const _b=snap("courses");state.courses.extras=state.courses.extras.filter(x=>x.id!==t.dataset.delextra);save("courses");render();undoToast("Article supprimé","courses",_b)}
-});
-document.addEventListener("change",e=>{
-  const t=e.target;
-  if(t.dataset.chk){if(t.checked)state.courses.checked[t.dataset.chk]=true;else delete state.courses.checked[t.dataset.chk];save("courses");render()}
-  if(t.dataset.extra){const x=state.courses.extras.find(x=>x.id===t.dataset.extra);if(x){x.done=t.checked;save("courses");render()}}
 });
 $("#genWeek").onclick=()=>{if(state.menu.weekStart>thisMonday&&!genWeek._ok){genWeek._ok=true;$("#genWeek").textContent="⚠️ Sûr ? Ça remplace le menu calé sur Cookidoo";setTimeout(()=>{genWeek._ok=false;$("#genWeek").textContent="🎲 Nouvelle semaine"},4000);return}genWeek._ok=false;$("#genWeek").textContent="🎲 Nouvelle semaine";generateWeek()};
 const genWeek={_ok:false};
-document.addEventListener("click",e=>{if(e.target.id!=="clearDone")return;
-  state.courses.extras=state.courses.extras.filter(x=>!x.done);
-  // les articles du menu cochés restent cochés (ils sont achetés) : on ne fait que vider les ajouts manuels cochés
-  save("courses");render();toast("🧹 Liste rangée");
-});
-$("#addExtra").onsubmit=e=>{e.preventDefault();const v=$("#extraName").value.trim();if(!v)return;
-  state.courses.extras.push({id:uid(),name:v.slice(0,80),done:false});$("#extraName").value="";save("courses");render();toast("🛒 Ajouté !")};
 $("#evDate").value=ymd(new Date());
 $("#evDate").addEventListener("change",()=>{const s=$("#evDate").value,f=$("#evEndDate").value;$("#evEndDate").min=s;if(f&&f<s)$("#evEndDate").value=s});
 $("#addEvent").onsubmit=e=>{e.preventDefault();

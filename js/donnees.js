@@ -1,7 +1,6 @@
 /* ================= ÉTAT ================= */
 const state={
   menu:{weekStart:null,slots:{},custom:{}},
-  courses:{checked:{},extras:[]},
   agenda:{events:[]},
   runs:{runs:[]}
 };
@@ -28,8 +27,7 @@ function generateWeek(){
   allSlots().forEach(k=>{slots[k]=slotType(k)==="semaine"?sem[i++].id:we[j++].id});
   // garder les recettes ajoutées encore utilisées : aucune après une nouvelle semaine
   state.menu={weekStart:thisMonday,slots,custom:{},v:3};
-  state.courses.checked={};
-  save("menu");save("courses");render();
+  save("menu");render();
   toast("🎲 Nouvelle semaine tirée au sort !");
 }
 function swapSlot(key){
@@ -42,7 +40,7 @@ function swapSlot(key){
 function cleanupCustom(){const used=new Set(Object.values(state.menu.slots));Object.keys(state.menu.custom).forEach(k=>{if(!used.has(k))delete state.menu.custom[k]})}
 
 /* ================= SAUVEGARDE (db) ================= */
-const DOCS=["menu","courses","agenda"];
+const DOCS=["menu","agenda"];
 const writing={},pending={};
 function snapData(s){if(!s)return null;if(typeof s.data==="function")return s.data();if(s.exists===false)return null;return s.data!==undefined?s.data:s}
 function menuLabels(){const o={};Object.keys(state.menu.slots||{}).forEach(k=>{const r=recipe(state.menu.slots[k]);if(r)o[k]=((r.e||"")+" "+r.n+(r.m?" · "+r.m+" min":"")).trim()});return o}
@@ -105,7 +103,7 @@ function start(role,kid){
     db.doc("state/"+name).onSnapshot(s=>{
       const d=snapData(s);
       if(d&&typeof d==="object"&&!writing[name])Object.assign(state[name],d);
-      if(first){first=false;loaded++;if(loaded===DOCS.length){setPill("✅ Synchronisé");if(ROLE==="parent"&&state.menu.weekStart&&JSON.stringify(state.menu.labels||{})!==JSON.stringify(menuLabels()))setTimeout(()=>save("menu"),600);if(ROLE==="parent"&&(!state.menu.weekStart||state.menu.v!==3)){generateWeekSilently();state.courses.checked={};save("menu");save("courses")}}}
+      if(first){first=false;loaded++;if(loaded===DOCS.length){setPill("✅ Synchronisé");if(ROLE==="parent"&&state.menu.weekStart&&JSON.stringify(state.menu.labels||{})!==JSON.stringify(menuLabels()))setTimeout(()=>save("menu"),600);if(ROLE==="parent"&&(!state.menu.weekStart||state.menu.v!==3)){generateWeekSilently();save("menu")}}}
       render();
     },err=>{if(err&&err.message!=="login")setPill("⚠️ Hors ligne","warn")});
   });

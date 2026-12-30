@@ -10,7 +10,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Le QG de la famille</title>
-<link rel="stylesheet" href="app.css?v=1.26.1">
+<link rel="stylesheet" href="app.css?v=1.27.0">
 </head>
 <body class="locked">
 <div class="wrap">
@@ -39,15 +39,6 @@
       <h2>🍽️ <span id="homeMealTitle">Ce soir, on mange…</span></h2>
       <div id="homeMeal"></div>
     </div>
-    <div style="margin-top:14px">
-      <div class="card">
-        <h2>🛒 Courses</h2>
-        <div class="big" id="homeShopCount">–</div>
-        <div class="muted small" id="homeShopTxt">articles à acheter</div>
-        <div class="progress"><div id="homeShopBar"></div></div>
-        <div class="row" style="margin-top:10px"><button class="btn tiny ghost" data-go="courses">Voir la liste</button></div>
-      </div>
-    </div>
   </section>
 
   <!-- MENUS -->
@@ -63,24 +54,6 @@
       <div class="muted small" style="margin-top:4px" id="seasonInfo"></div>
     </div>
     <div class="card" id="weekList"></div>
-  </section>
-
-  <!-- COURSES -->
-  <section class="view" id="v-courses">
-    <div class="card">
-      <div class="row">
-        <h2 style="margin:0">🛒 Liste de courses</h2>
-        <span class="spacer"></span>
-        <span class="pill" id="shopCount"></span>
-      </div>
-      <div class="progress"><div id="shopBar"></div></div>
-      <div class="muted small" style="margin-top:8px">Tout ce qu'il faut pour les menus (pour 4, sans le pain). Touche un article quand il est dans le caddie.</div>
-      <form class="row" id="addExtra" style="margin-top:12px">
-        <input type="text" id="extraName" placeholder="Ex. : lessive, Nutella de secours…" style="flex:1">
-        <button class="btn" type="submit">Ajouter</button>
-      </form>
-    </div>
-    <div class="card" id="shopList"></div>
   </section>
 
   <!-- AGENDA -->
@@ -185,7 +158,6 @@
           <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="rappel"> <span>⏰ Rappel 1 h avant un RDV</span></label>
           <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="veille"> <span>🌙 La veille à 18 h, pour les RDV sans heure</span></label>
           <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="anniv"> <span>🎂 Anniversaires (7 jours avant, puis le jour J)</span></label>
-          <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="courses"> <span>🛒 Courses ajoutées par les autres</span></label>
           <label class="parent-only" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="noel"> <span>🎅 Un enfant modifie sa liste au Père Noël</span></label>
           <label class="parent-only" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="discret"> <span>🤫 Texte discret pour Noël (sans nom ni cadeau)</span></label>
           <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="maison"> <span>🏠 Entretien de la maison à faire</span></label>
@@ -229,7 +201,7 @@
     </div>
     <div class="card parent-only" style="margin-top:14px">
       <h2>📧 Alertes e-mail</h2>
-      <div class="muted small">Reçois un e-mail à chaque ajout (rendez-vous, sortie, envie, Noël, congélo, maison…), par les enfants comme par les parents. Les courses et les menus ne déclenchent pas d'alerte.</div>
+      <div class="muted small">Reçois un e-mail à chaque ajout (rendez-vous, sortie, envie, Noël, congélo, maison…), par les enfants comme par les parents. Les menus ne déclenchent pas d'alerte.</div>
       <form class="form" id="notifyForm" style="margin-top:10px">
         <label>Adresses qui reçoivent les alertes (5 max, séparées par une virgule)<input type="text" id="notifyEmail" placeholder="vide = pas d'alertes" autocomplete="email"></label>
         <label class="full inline"><input type="checkbox" id="notifyCal"> 📅 Mettre les rendez-vous dans le calendrier de ces adresses, avec rappel</label>
@@ -290,7 +262,7 @@
     <button class="back" data-go="plus">← Retour</button>
     <div class="card">
       <h2>🧊 Congélo &amp; placards</h2>
-      <div class="muted small">Ce qui est en stock disparaît de la liste de courses, et les menus qui l'utilisent sont signalés 🧊.</div>
+      <div class="muted small">Les menus qui utilisent ce qui est en stock sont signalés 🧊.</div>
       <form class="form" id="addStock" style="margin-top:12px">
         <label class="full">Quoi ?<input type="text" id="sName" placeholder="Chili con carne, riz à risotto, lardons…" required></label>
         <label>Quantité<input type="text" id="sQty" placeholder="2 portions, 1 paquet…"></label>
@@ -394,7 +366,6 @@
 <nav class="tabs">
   <button data-tab="home" class="on"><span class="ic">🏠</span>Accueil</button>
   <button data-tab="menus"><span class="ic">🍝</span>Menus</button>
-  <button data-tab="courses"><span class="ic">🛒</span>Courses<span class="badge" id="navShop"></span></button>
   <button data-tab="agenda"><span class="ic">📅</span>Agenda</button>
   <button data-tab="run"><span class="ic">🏃</span>Running</button>
   <button data-tab="plus"><span class="ic">✨</span>Plus</button>
@@ -416,13 +387,13 @@
   <div class="small" id="loginErr" style="color:var(--coral);font-weight:700;margin-top:8px"></div>
 </form></div>
 
-<script src="js/recettes.js?v=1.26.1"></script>
-<script src="js/donnees.js?v=1.26.1"></script>
-<script src="js/ecrans.js?v=1.26.1"></script>
-<script src="js/maison.js?v=1.26.1"></script>
-<script src="js/agenda.js?v=1.26.1"></script>
-<script src="js/reglages.js?v=1.26.1"></script>
-<script src="js/securite.js?v=1.26.1"></script>
-<script src="js/envoi.js?v=1.26.1"></script>
+<script src="js/recettes.js?v=1.27.0"></script>
+<script src="js/donnees.js?v=1.27.0"></script>
+<script src="js/ecrans.js?v=1.27.0"></script>
+<script src="js/maison.js?v=1.27.0"></script>
+<script src="js/agenda.js?v=1.27.0"></script>
+<script src="js/reglages.js?v=1.27.0"></script>
+<script src="js/securite.js?v=1.27.0"></script>
+<script src="js/envoi.js?v=1.27.0"></script>
 </body>
 </html>

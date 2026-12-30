@@ -1,6 +1,6 @@
 # 🏠 Le QG de la famille
 
-Menus, courses, agenda, Noël, anniversaires, congélo et placards, carnet de la maison, sorties. Application web PHP sans base de données : on entre avec un code, sans compte.
+Menus, agenda, course à pied, Noël, anniversaires, congélo et placards, carnet de la maison, sorties. Application web PHP sans base de données : on entre avec un code, sans compte.
 
 ## ⚠️ À retenir
 
@@ -38,7 +38,7 @@ Chaque modification envoyée sur `main` arrive toute seule sur le site.
 
 | | Parents | Enfants |
 |---|---|---|
-| Courses, agenda, sorties | tout | voir, ajouter, modifier ; pas de suppression de rendez-vous |
+| Agenda, sorties | tout | voir, ajouter, modifier ; pas de suppression de rendez-vous |
 | Liste au Père Noël | tout | la leur seulement, avec un code personnel |
 | Menus, maison, stock, anniversaires | tout | voir |
 | Coin Noël 🎁 | tout | rien, le serveur refuse aussi |
@@ -58,13 +58,13 @@ Safari ou Chrome : **Partager** ou **⋮**, puis **Sur l'écran d'accueil**. Hor
 
 | Quoi | Quand | Par |
 |---|---|---|
-| Ajout dans le QG (sauf courses et menus) | tout de suite | e-mail |
+| Ajout dans le QG (sauf menus) | tout de suite | e-mail |
 | Anniversaires | 7 jours avant, puis le jour J | e-mail, notification |
 | Résumé de la semaine | dimanche dès 17 h, rattrapage lundi matin | e-mail |
 | Sauvegarde | chaque semaine | e-mail |
 | Rendez-vous avec une heure | environ 1 h avant | notification |
 | Rendez-vous sans heure | la veille dès 18 h | notification |
-| Rendez-vous ajoutés ou modifiés, courses, envies de Noël (parents), entretien | selon les choix de l'appareil | notification |
+| Rendez-vous ajoutés ou modifiés, envies de Noël (parents), entretien | selon les choix de l'appareil | notification |
 
 - **E-mails** : adresses et serveur SMTP se règlent dans **✨ Plus**. Outlook et Hotmail personnels refusent l'envoi par SMTP : utilise une adresse OVH (`ssl0.ovh.net`, port 465, SSL).
 - **Notifications** : chaque appareil s'abonne dans **✨ Plus → 🔔 Notifications**. Sur iPhone et iPad, ajoute d'abord le QG à l'écran d'accueil (iOS 16.4 minimum).

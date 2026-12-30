@@ -133,6 +133,8 @@ class Fichiers(unittest.TestCase):
     def test_versions_alignees(self):
         v = json.loads((RACINE / 'version.json').read_text())['version']; h = (RACINE / 'index.html').read_text(); self.assertEqual(set(re.findall(r'\?v=([\d.]+)', h)), {v})
         js = re.findall(r'src="(js/[a-z]+\.js)', h); sw = (RACINE / 'sw.js').read_text(); self.assertEqual({f'js/{f.name}' for f in (RACINE / 'js').iterdir()}, set(js)); self.assertTrue(all(f"'{f}'" in sw for f in js))
+    def test_liste_de_courses_retiree(self):
+        for f in [RACINE / 'index.html', *(RACINE / 'js').iterdir()]: self.assertNotRegex(f.read_text(), r'state\.courses|"courses"', f.name)
     def test_aucun_script_dans_la_page(self):
         h = (RACINE / 'index.html').read_text(); self.assertNotRegex(h, r'<script(?![^>]*src=)'); self.assertNotRegex(h, r'\son[a-z]+="')
 

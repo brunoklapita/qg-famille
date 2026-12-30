@@ -46,7 +46,7 @@ $("#shareIcs").onclick=()=>{if(!shareEv)return;
 
 /* ===== Impression ===== */
 function printTitle(){const v=document.querySelector("section.view.on");const id=v?v.id:"";
-  const what={"v-agenda":"Planning familial","v-menus":"Menus de la semaine","v-courses":"Liste de courses"}[id]||"";
+  const what={"v-agenda":"Planning familial","v-menus":"Menus de la semaine"}[id]||"";
   $("#printTitle").textContent=(what?what+" · ":"")+"imprimé le "+new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}
 window.addEventListener("beforeprint",printTitle);
 document.addEventListener("click",e=>{if(e.target.closest("[data-print]")){printTitle();window.print()}});

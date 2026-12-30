@@ -9,6 +9,7 @@ ini_set('display_errors', '0');
 header_remove('X-Powered-By');
 
 const DATA_DIR  = __DIR__ . '/data';
+// « courses » : la liste de courses n'est plus affichée depuis la 1.27, ses données sont gardées
 const DOCS      = ['menu', 'courses', 'agenda', 'noel', 'stock', 'maison', 'sorties', 'voeux', 'anniv'];
 const KID_READ  = ['menu', 'courses', 'agenda', 'stock', 'maison', 'sorties', 'voeux', 'anniv']; // pas "noel"
 const KID_WRITE = ['courses', 'agenda', 'sorties', 'voeux'];
@@ -872,7 +873,7 @@ if ($action === 'notify') {
         $res['tested'] = true; $res['sent'] = true; $errs = [];
         foreach ($mails as $m) {
             $err = null;
-            if (!notifyMail($m, 'QG : alertes activées ✅', 'Parfait, tu recevras un e-mail à chaque ajout dans le QG (sauf courses et menus).', $err, '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:20px;background:#f4f8fa;border-radius:12px"><h2 style="color:#2a7f96;margin:0 0 8px">🏠 Le QG de la famille</h2><p style="font-size:15px;color:#1d2a33">Alertes activées ✅<br>Tu recevras un e-mail à chaque ajout (sauf courses et menus).</p></div>')) { $res['sent'] = false; $errs[] = "$m : $err"; }
+            if (!notifyMail($m, 'QG : alertes activées ✅', 'Parfait, tu recevras un e-mail à chaque ajout dans le QG (sauf menus).', $err, '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:20px;background:#f4f8fa;border-radius:12px"><h2 style="color:#2a7f96;margin:0 0 8px">🏠 Le QG de la famille</h2><p style="font-size:15px;color:#1d2a33">Alertes activées ✅<br>Tu recevras un e-mail à chaque ajout (sauf menus).</p></div>')) { $res['sent'] = false; $errs[] = "$m : $err"; }
         }
         if (!$res['sent']) $res['error'] = implode(' | ', $errs);
     }
