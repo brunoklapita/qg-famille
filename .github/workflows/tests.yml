@@ -1,0 +1,40 @@
+# On travaille sur « dev ». Si tous les tests passent, dev est recopié sur « main », et OVH déploie main.
+name: Tests puis mise en ligne
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mise-en-ligne
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        php: ['7.4', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, curl, openssl, zip
+          coverage: none
+      - run: for f in *.php; do php -l "$f"; done
+      - run: for f in js/*.js sw.js; do node --check "$f"; done
+      - run: python3 -W ignore tests/test_api.py
+      - run: pip install playwright && python3 -W ignore tests/test_ecrans.py
+  mise-en-ligne:
+    needs: tests
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git push origin HEAD:main

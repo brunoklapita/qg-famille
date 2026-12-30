@@ -24,6 +24,7 @@ const FIELD_LABEL = ['date' => 'Date', 'endDate' => "Jusqu'au", 'time' => 'Heure
     'job' => 'Métier', 'tel' => 'Téléphone', 'note' => 'Note', 'idee' => 'Idée', 'statut' => 'Statut'];
 const TITLE_KEYS = ['title', 'titre', 'name', 'idee'];
 const LIST_LABEL = ['events' => 'Rendez-vous', 'items' => 'Éléments', 'gifts' => 'Idées cadeaux', 'tasks' => 'Tâches', 'contacts' => 'Contacts'];
+const HISTORY_DAYS = 30;                // versions précédentes gardées dans data/history
 const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 
 header('Content-Type: application/json; charset=utf-8');
@@ -63,7 +64,52 @@ function readDoc(string $doc): array {
     return is_array($j) ? $j : ['version' => 0, 'data' => null];
 }
 
+/** Écrit à côté puis remplace d'un coup : une écriture ratée (disque plein…) ne touche jamais au fichier existant. */
+function putAtomic(string $file, string $content, int $mode = 0): bool {
+    $tmp = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+    if (@file_put_contents($tmp, $content) !== strlen($content)) { @unlink($tmp); return false; }
+    if ($mode) @chmod($tmp, $mode);
+    if (!@rename($tmp, $file)) { @unlink($tmp); return false; }
+    return true;
+}
+/** Enregistre un document (verrou déjà pris) : garde l'ancienne version, puis remplace. Renvoie la nouvelle version, 0 si échec. */
+function writeDoc(string $doc, array $cur, array $data, bool $forceSnap = false): int {
+    historyKeep($doc, $cur, $data, $forceSnap);
+    $v = (int)$cur['version'] + 1;
+    $j = json_encode(['version' => $v, 'data' => $data, 'updated' => date('c')], JSON_UNESCAPED_UNICODE);
+    return $j !== false && putAtomic(docPath($doc), $j) ? $v : 0;
+}
+/** Titres des éléments d'un document : [id => titre] */
+function docTitles($d, int $depth = 0): array {
+    if (!is_array($d) || $depth > 6) return [];
+    $r = [];
+    if (isset($d['id']) && is_string($d['id'])) { foreach (['title', 'titre', 'name', 'idee', 'n'] as $k) if (!empty($d[$k]) && is_string($d[$k])) { $r[$d['id']] = $d[$k]; break; } if (!$r) $r[$d['id']] = ''; }
+    foreach ($d as $x) if (is_array($x)) $r += docTitles($x, $depth + 1);
+    return $r;
+}
+function historyFiles(string $doc): array { $l = glob(DATA_DIR . "/history/$doc/*.json") ?: []; rsort($l); return $l; }
+/** Une copie toutes les 10 minutes au plus, et toujours quand des éléments disparaissent. */
+function historyKeep(string $doc, array $cur, array $new, bool $force): void {
+    if (!is_array($cur['data'] ?? null) || (int)$cur['version'] === 0) return;
+    $files = historyFiles($doc); $now = time();
+    $last = $files ? (int)basename($files[0]) : 0;
+    $lost = array_diff_key(docTitles($cur['data']), docTitles($new)) || ($doc === 'menu' && ($cur['data']['weekStart'] ?? '') !== ($new['weekStart'] ?? ''));
+    if (!$force && !$lost && $now - $last < 600) return;
+    $dir = DATA_DIR . "/history/$doc"; if (!is_dir($dir)) @mkdir($dir, 0700, true);
+    putAtomic("$dir/$now-" . (int)$cur['version'] . '.json', (string)json_encode($cur, JSON_UNESCAPED_UNICODE));
+    foreach ($files as $i => $f) if ($i >= 300 || $now - (int)basename($f) > HISTORY_DAYS * 86400) @unlink($f);
+}
+/** Empreinte du code qui a ouvert la session : si le code change ou disparaît, l'appareil doit se reconnecter. */
+function codeMark(array $cfg, string $role, ?string $kid): ?string {
+    $h = null;
+    if ($role === 'parent') $h = $cfg['parent_hash'] ?? null;
+    elseif ($kid === null) $h = $cfg['kid_hash'] ?? null;
+    else foreach ($cfg['kids'] ?? [] as $k) if (($k['name'] ?? '') === $kid) $h = $k['hash'] ?? null;
+    return $h ? substr(hash('sha256', $h . '|' . ($cfg['epoch'] ?? '')), 0, 24) : null;
+}
+
 require __DIR__ . '/push.php';
+require __DIR__ . '/ai.php';
 
 $cfg = config();
 if ($cfg === null) out(503, ['error' => 'not_configured', 'message' => "Ouvre setup.php pour choisir les codes."]);
@@ -115,6 +161,7 @@ if ($method !== 'GET' && ($_SERVER['HTTP_X_QG'] ?? '') !== '1') out(403, ['error
 /* --- Connexion --- */
 if ($action === 'login' && $method === 'POST') {
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'inconnu';
+    $bin = @inet_pton($ip); if ($bin !== false && strlen($bin) === 16) $ip = bin2hex(substr($bin, 0, 8));   // IPv6 : un foyer entier (/64)
     $af = DATA_DIR . '/attempts.json';
     $fh = fopen($af, 'c+');
     flock($fh, LOCK_EX);
@@ -147,6 +194,7 @@ if ($action === 'login' && $method === 'POST') {
     session_regenerate_id(true);
     $_SESSION['role'] = $newRole;
     $_SESSION['kid'] = $kidName;
+    $_SESSION['mark'] = codeMark($cfg, $newRole, $kidName);
     out(200, ['role' => $newRole, 'kid' => $kidName]);
 }
 if ($action === 'logout' && $method === 'POST') {
@@ -155,10 +203,31 @@ if ($action === 'logout' && $method === 'POST') {
     out(200, ['ok' => true]);
 }
 $kid = $_SESSION['kid'] ?? null;
-/* Session « code enfants commun » alors que ce code a été supprimé : reconnexion obligatoire */
-if ($role === 'enfant' && $kid === null && empty($cfg['kid_hash'])) { $_SESSION = []; session_destroy(); $role = null; }
+/* Le code qui a ouvert cette session a changé, ou a été supprimé : reconnexion obligatoire */
+if ($role !== null) {
+    $mark = codeMark($cfg, (string)$role, $kid);
+    if (!isset($_SESSION['mark']) && $mark !== null && empty($cfg['epoch'])) $_SESSION['mark'] = $mark;   // sessions d'avant la 1.26
+    if ($mark === null || !hash_equals($mark, (string)($_SESSION['mark'] ?? ''))) { $_SESSION = []; session_destroy(); $role = null; }
+}
 if ($role === null) out(401, ['error' => 'login_required']);
-if ($action === 'me') { if ($role) { try { runDaily($cfg); } catch (Throwable $e) {} } out(200, ['role' => $role, 'kid' => $kid]); }
+/* --- Code parents et déconnexion générale --- */
+if (($action === 'parentcode' || $action === 'logoutall') && $method === 'POST') {
+    if ($role !== 'parent') out(403, ['error' => 'forbidden']);
+    $b = json_decode((string)file_get_contents('php://input'), true); if (!is_array($b)) $b = [];
+    if ($action === 'parentcode') {
+        $new = (string)($b['new'] ?? '');
+        if (!password_verify((string)($b['old'] ?? ''), $cfg['parent_hash'])) { usleep(800000); out(400, ['error' => 'bad_code', 'message' => 'Code actuel incorrect.']); }
+        if (mb_strlen($new) < 8) out(400, ['error' => 'short', 'message' => 'Le nouveau code doit faire au moins 8 caractères.']);
+        foreach ($cfg['kids'] ?? [] as $k) if (password_verify($new, (string)$k['hash'])) out(400, ['error' => 'dup', 'message' => 'Ce code est déjà celui de ' . $k['name'] . '.']);
+        if (!empty($cfg['kid_hash']) && password_verify($new, $cfg['kid_hash'])) out(400, ['error' => 'dup', 'message' => 'Ce code est déjà celui des enfants.']);
+        $cfg['parent_hash'] = password_hash($new, PASSWORD_DEFAULT);
+    } else $cfg['epoch'] = bin2hex(random_bytes(6));
+    if (!saveConfig($cfg)) out(500, ['error' => 'write', 'message' => 'Écriture impossible dans data/.']);
+    session_regenerate_id(true); $_SESSION['mark'] = codeMark($cfg, 'parent', null);   // cet appareil reste connecté
+    out(200, ['ok' => true]);
+}
+session_write_close();   // la suite peut durer (e-mails, Claude) : ne pas bloquer les autres requêtes de l'appareil
+if ($action === 'me') outThen(['role' => $role, 'kid' => $kid], fn() => runDaily($cfg));
 
 /* --- Envoi d'e-mail (alertes) --- */
 function mimeBody(string $text, ?string $html, ?array $attach = null): array {   // [en-têtes Content-*, corps]
@@ -581,7 +650,7 @@ function runDaily(array $cfg, bool $force = false): void {
 
 /* --- Codes individuels des enfants (parents uniquement) --- */
 function saveConfig(array $c): bool {
-    return file_put_contents(DATA_DIR . '/config.json', json_encode($c), LOCK_EX) !== false;
+    $j = json_encode($c); return $j !== false && putAtomic(DATA_DIR . '/config.json', $j, 0600);
 }
 if ($action === 'kids') {
     if ($role !== 'parent') out(403, ['error' => 'forbidden']);
@@ -657,13 +726,39 @@ if ($action === 'restore' && $method === 'POST') {
     foreach ($todo as $name => $data) {
         $lock = fopen(docPath($name) . '.lock', 'c'); flock($lock, LOCK_EX);
         $cur = readDoc($name);
-        $next = ['version' => (int)$cur['version'] + 1, 'data' => $data, 'updated' => date('c')];
-        $tmp = docPath($name) . '.tmp';
-        file_put_contents($tmp, json_encode($next, JSON_UNESCAPED_UNICODE)); rename($tmp, docPath($name));
+        $v = writeDoc($name, $cur, $data, true);
         flock($lock, LOCK_UN); fclose($lock);
+        if (!$v) out(500, ['error' => 'write', 'message' => "Écriture impossible pour « $name »."]);
     }
     out(200, ['restored' => array_keys($todo)]);
 }
+/* --- Versions précédentes (parents) --- */
+if ($action === 'history') {
+    if ($role !== 'parent') out(403, ['error' => 'forbidden']);
+    $b = $method === 'POST' ? json_decode((string)file_get_contents('php://input'), true) : $_GET;
+    $name = is_array($b) ? (string)($b['name'] ?? '') : '';
+    if (!in_array($name, DOCS, true)) out(404, ['error' => 'unknown_doc']);
+    if ($method === 'GET') {
+        $now = docTitles(readDoc($name)['data'] ?? []); $list = [];
+        foreach (array_slice(historyFiles($name), 0, 60) as $f) {
+            $t = docTitles(json_decode((string)file_get_contents($f), true)['data'] ?? []);
+            $list[] = ['id' => basename($f, '.json'), 'at' => (int)basename($f), 'count' => count($t), 'more' => array_values(array_slice(array_filter(array_diff_key($t, $now)), 0, 5))];
+        }
+        out(200, ['list' => $list, 'days' => HISTORY_DAYS]);
+    }
+    $id = (string)($b['id'] ?? '');
+    $f = DATA_DIR . "/history/$name/$id.json";
+    if (!preg_match('/^\d{1,12}-\d{1,9}$/', $id) || !is_file($f)) out(404, ['error' => 'unknown_version', 'message' => "Cette version n'existe plus."]);
+    $old = json_decode((string)file_get_contents($f), true);
+    if (!is_array($old['data'] ?? null)) out(500, ['error' => 'bad_file', 'message' => 'Version illisible.']);
+    $lock = fopen(docPath($name) . '.lock', 'c'); flock($lock, LOCK_EX);
+    $v = writeDoc($name, readDoc($name), $old['data'], true);
+    flock($lock, LOCK_UN); fclose($lock);
+    if (!$v) out(500, ['error' => 'write', 'message' => 'Écriture impossible dans data/.']);
+    out(200, ['version' => $v]);
+}
+
+if (strncmp($action, 'ai_', 3) === 0) aiAction($action, $method, $cfg, (string)$role);
 
 /* --- Notifications push (chaque appareil s'abonne lui-même) --- */
 function outThen(array $payload, callable $after): void {   // répond tout de suite, envoie les push ensuite
@@ -843,7 +938,7 @@ if ($action === 'update' && $method === 'POST') {
     foreach ($it as $f) {
         $rel = ltrim(str_replace('\\', '/', substr($f->getPathname(), strlen($src))), '/');
         $top = explode('/', $rel)[0];
-        if (in_array($top, KEEP_LOCAL, true) || $top === '.git' || $top === '.github') continue;
+        if (in_array($top, KEEP_LOCAL, true) || $top === '.git' || $top === '.github' || $top === 'tests') continue;
         $dest = __DIR__ . '/' . $rel;
         if ($f->isDir()) { if (!is_dir($dest)) @mkdir($dest, 0755, true); continue; }
         $tmp = $dest . '.new';
@@ -861,13 +956,13 @@ $canRead  = $role === 'parent' || in_array($doc, KID_READ, true);
 $canWrite = $role === 'parent' || in_array($doc, KID_WRITE, true);
 
 $ownOnly = ($doc === 'voeux' && $role === 'enfant' && $kid !== null);
+$seen = function (array $d) use ($ownOnly, $kid) {   // ce que la personne connectée a le droit de voir du document
+    if ($ownOnly && is_array($d['data'])) $d['data']['items'] = array_values(array_filter($d['data']['items'] ?? [], fn($x) => is_array($x) && ($x['pour'] ?? '') === $kid));
+    return $d;
+};
 if ($method === 'GET') {
     if (!$canRead) out(403, ['error' => 'forbidden']);
-    $d = readDoc($doc);
-    if ($ownOnly && is_array($d['data'])) {
-        $d['data']['items'] = array_values(array_filter($d['data']['items'] ?? [], fn($x) => is_array($x) && ($x['pour'] ?? '') === $kid));
-    }
-    out(200, $d);
+    out(200, $seen(readDoc($doc)));
 }
 if ($method === 'POST') {
     if (!$canWrite) out(403, ['error' => 'forbidden']);
@@ -883,7 +978,7 @@ if ($method === 'POST') {
     $cur = readDoc($doc);
     if ($base !== (int)$cur['version']) {           // quelqu'un a écrit entre-temps
         flock($lock, LOCK_UN); fclose($lock);
-        out(409, ['error' => 'conflict', 'version' => $cur['version'], 'data' => $cur['data']]);
+        out(409, ['error' => 'conflict', 'version' => $cur['version'], 'data' => $seen($cur)['data']]);
     }
     $data = $body['data'];
     if ($ownOnly) {   // on garde les envies des autres, on remplace seulement celles de l'enfant connecté
@@ -898,31 +993,26 @@ if ($method === 'POST') {
             out(403, ['error' => 'no_delete', 'message' => 'Seuls les parents peuvent supprimer un rendez-vous.']);
         }
     }
-    $next = ['version' => (int)$cur['version'] + 1, 'data' => $data, 'updated' => date('c')];
-    $tmp = docPath($doc) . '.tmp';
-    file_put_contents($tmp, json_encode($next, JSON_UNESCAPED_UNICODE));
-    rename($tmp, docPath($doc));
+    $v = writeDoc($doc, $cur, $data);
     flock($lock, LOCK_UN); fclose($lock);
+    if (!$v) out(500, ['error' => 'write', 'message' => 'Écriture impossible dans data/.']);
     $dests = notifyList($cfg);
     $invite = $dests && $doc === 'agenda' && !empty($cfg['notify_cal']);
-    if ($dests && !in_array($doc, NO_ALERT_DOCS, true)) {
-        $who = $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant');
-        $url = 'https://' . preg_replace('/[^a-z0-9.-]/i', '', $_SERVER['HTTP_HOST'] ?? '') . '/';
-        foreach ($dests as $d) {
+    $dev = preg_replace('/[^a-f0-9]/', '', (string)($_SERVER['HTTP_X_QG_DEV'] ?? ''));
+    $old = is_array($cur['data']) ? $cur['data'] : [];
+    $who = $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant');
+    outThen(['version' => $v], function () use ($doc, $old, $data, $role, $kid, $dev, $invite, $dests, $v, $cfg, $who) {
+        try { pushAfterSave($doc, $old, $data, (string)$role, $kid, $dev); } catch (Throwable $e) {}   // un push raté ne doit pas empêcher les e-mails
+        if ($dests && !in_array($doc, NO_ALERT_DOCS, true)) foreach ($dests as $d) {
             $forAlert = $data;   // ce qui part en invitation à cette personne n'est pas répété ici
             if ($invite) $forAlert['events'] = array_values(array_filter($data['events'] ?? [], fn($e) => !eventLive($e) || !inviteFor($e, (string)($cfg['notify_who'][$d] ?? ''))));
-            $added = addedItems(is_array($cur['data']) ? $cur['data'] : [], $forAlert);
+            $added = addedItems($old, $forAlert);
             if (!$added) continue;
-            [$txt, $html] = buildAlert($who, DOC_LABEL[$doc] ?? $doc, $added, $url);
-            notifyMail($d, $who . ' a ajouté du nouveau dans le QG', $txt, $e, $html);
+            [$txt, $html] = buildAlert($who, DOC_LABEL[$doc] ?? $doc, $added, siteUrl()); $err = null;
+            notifyMail($d, $who . ' a ajouté du nouveau dans le QG', $txt, $err, $html);
         }
-    }
-    $dev = preg_replace('/[^a-f0-9]/', '', (string)($_SERVER['HTTP_X_QG_DEV'] ?? ''));
-    $oldData = is_array($cur['data']) ? $cur['data'] : [];
-    outThen(['version' => $next['version']], function () use ($doc, $oldData, $data, $role, $kid, $dev, $invite, $dests, $next, $cfg) {
-        pushAfterSave($doc, $oldData, $data, (string)$role, $kid, $dev);
-        if ($invite) sendInvites($dests, (array)($cfg['notify_who'] ?? []), $oldData, $data, (int)$next['version'], $role === 'parent' ? 'Un parent' : ($kid ?: 'Un enfant'));
-        elseif ($doc === 'agenda') forgetInvites($oldData, $data);
+        if ($invite) sendInvites($dests, (array)($cfg['notify_who'] ?? []), $old, $data, $v, $who);
+        elseif ($doc === 'agenda') forgetInvites($old, $data);
     });
 }
 out(405, ['error' => 'method']);

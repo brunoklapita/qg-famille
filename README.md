@@ -83,6 +83,17 @@ La carte **Agenda sur ton téléphone / Outlook** donne un lien d'abonnement ave
 
 **Pour avoir de vrais rappels** : Outlook et Google ignorent en général ceux d'un calendrier abonné. Coche **📅 Mettre les rendez-vous dans le calendrier de ces adresses** dans **✨ Plus → 📧 Alertes e-mail** : chaque rendez-vous ajouté, modifié ou supprimé part alors en invitation, avec le rappel choisi dans le formulaire. Pour chaque adresse, choisis tous les rendez-vous, ou seulement ceux d'une personne et de toute la famille. Pour éviter les doublons, prends dans la carte **📆** un lien d'abonnement sans les invitations déjà reçues par cette adresse.
 
+## ✨ Claude (facultatif, parents)
+
+- **Rendez-vous** : une phrase ou la photo d'un mot de l'école, et Claude propose. Tu coches, tu corriges, tu ajoutes.
+- **Menus** : une semaine composée selon le stock et l'agenda.
+- **Réglage** : **✨ Plus → Claude dans le QG**, avec une clé API de [platform.claude.com](https://platform.claude.com). Elle est facturée à l'usage, à part de l'abonnement Claude. 40 demandes par jour au plus (`AI_DAILY` dans `ai.php`).
+- **Envoyé à Anthropic** : ta phrase, ta photo et les prénoms ; pour les menus, le stock et l'agenda de la semaine. Jamais les listes de Noël. La clé reste sur le serveur.
+
+## 🕰️ Revenir en arrière
+
+**✨ Plus → Revenir en arrière** : le QG garde les versions des 30 derniers jours de chaque partie (une toutes les 10 minutes au plus, et toujours avant une suppression). Revenir à une version garde aussi l'état d'avant.
+
 ## 💾 Sauvegarde et restauration
 
 **✨ Plus → Sauvegarde** : télécharger, recevoir par e-mail ou restaurer. Le fichier contient les données, **y compris le coin Noël**, mais ni les codes ni les réglages. Pour tout garder, copie `data/` par FTP (sans `sessions/`).
@@ -96,7 +107,14 @@ La carte **Agenda sur ton téléphone / Outlook** donne un lien d'abonnement ave
 
 - **`data/config.json` ne répond pas 403 ?** L'hébergeur ignore les `.htaccess` (nginx). Bloque `/data/` dans sa configuration, ou déplace `data/` hors du dossier web et modifie `DATA_DIR` dans `api.php` et `setup.php`.
 - **Changer les codes des enfants** : **✨ Plus → 🔑 Codes des enfants**.
-- **Changer le code parents** : supprime `data/config.json`, remets `setup.php` s'il a été supprimé, puis choisis les codes **aussitôt**. Cela efface aussi les codes des enfants, les réglages e-mail et les clés du calendrier et du cron : tout est à refaire. Les données restent.
-- **Déconnecter tous les appareils** (téléphone perdu, code divulgué) : vide `data/sessions/`. Changer un code ne suffit pas, les appareils déjà connectés le restent.
+- **Changer le code parents** : **✨ Plus → 🔐 Code parents**. Les autres appareils des parents doivent se reconnecter ; codes des enfants, e-mails et liens restent. Code oublié : supprime `data/config.json` et repasse par `setup.php` (tous les réglages sont à refaire, les données restent).
+- **Téléphone perdu, code divulgué** : change le code concerné, ou **🔐 Code parents → Déconnecter tous les autres appareils**. Changer ou supprimer le code d'un enfant déconnecte aussi ses appareils.
 - Les codes sont hachés (bcrypt). Après 10 essais ratés, l'adresse IP est bloquée 15 minutes.
 - Les notifications partent vides : l'appareil vient lire le message sur le serveur. Clés et abonnements sont dans `data/push.json`.
+
+## 🧪 Développement
+
+- Travaille sur la branche **`dev`**, jamais directement sur `main` : à chaque envoi, GitHub lance les tests, puis recopie `dev` sur `main` s'ils passent. OVH déploie `main`.
+- Tests en local : `python3 tests/test_api.py` et `python3 tests/test_ecrans.py` (PHP, Chrome et `pip install playwright`).
+- À chaque version, change le numéro dans `version.json` **et** les `?v=` d'`index.html` ; un test le vérifie.
+- Code : `api.php` (données, comptes, e-mails), `push.php` (notifications), `ai.php` (Claude), `js/` et `app.css` (écrans).
