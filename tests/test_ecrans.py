@@ -36,7 +36,7 @@ class Ecrans(unittest.TestCase):
         """Un texte contenant du code ne doit jamais s'exécuter, dans aucun onglet."""
         x = '<img src=x onerror=alert(1)>"\'><script>alert(2)</script>'
         self.q.pose('agenda', {'events': [ev('a', x, 0, who=x, whos=[x], place=x, lien='javascript:alert(3)', kind='run'), ev('b', '10 km ' + x, -5)], 'people': [x]})
-        self.q.pose('courses', {'extras': [{'id': 'c', 'name': x, 'ray': x}, {'id': 'd', 'name': x, 'done': True}], 'memo': {x: {'n': x, 'r': x, 'c': 9}}, 'order': [x]}); self.q.pose('stock', {'items': [{'id': 's', 'name': x, 'qty': x, 'zone': 'congelo'}]}); self.q.pose('anniv', {'items': [{'id': 'n', 'name': x, 'date': '2000-01-01'}]})
+        self.q.pose('courses', {'extras': [{'id': 'c', 'name': x, 'ray': x}, {'id': 'd', 'name': x, 'done': True}], 'memo': {x: {'n': x, 'r': x, 'c': 9}}, 'order': [x], 'rayons': {x: x}}); self.q.pose('stock', {'items': [{'id': 's', 'name': x, 'qty': x, 'zone': 'congelo'}]}); self.q.pose('anniv', {'items': [{'id': 'n', 'name': x, 'date': '2000-01-01'}]})
         self.q.pose('voeux', {'items': [{'id': 'v', 'pour': x, 'titre': x, 'lien': 'javascript:alert(4)', 'prix': 1}]}); self.q.pose('sorties', {'items': [{'id': 'o', 'title': x, 'name': x, 'lieu': x, 'type': x, 'note': x}]})
         g = self.page(PARENT); self.assertEqual(g.locator('nav.tabs button').count(), 6); self.photo(g, 'accueil')
         for o in ('home', 'menus', 'courses', 'agenda', 'run', 'plus'): self.onglet(g, o); g.wait_for_timeout(150)
@@ -58,6 +58,14 @@ class Ecrans(unittest.TestCase):
         g.fill('#extraName', 'pain, tomates, steaks hachés, lessive, pizza, café'); g.click('#addExtra button'); g.wait_for_timeout(600); self.photo(g, 'courses-maison')
         g.click('#shopModeBtn'); self.assertFalse(g.is_visible('#extraName')); g.locator('.shopline', has_text='Lait').click(); g.locator('.shopline', has_text='tomates').click(); g.wait_for_timeout(700); self.assertTrue(self.liste()['Lait']['done']); g.wait_for_timeout(2500); self.photo(g, 'courses-magasin')
         n = len(self.liste()); g.click('#shopEmpty'); g.wait_for_timeout(600); self.assertEqual(len(self.liste()), n - 2); g.click('#toast button'); g.wait_for_timeout(600); self.assertEqual(len(self.liste()), n)
+    def test_rayons(self):
+        self.q.pose('courses', {'extras': [{'id': 'a', 'name': 'Graines de chia', 'done': False}]}); g = self.page(PARENT); self.onglet(g, 'courses'); d = lambda: self.q.lis('courses')['data']
+        g.click('#shopEditBtn'); g.select_option('[data-sray=a]', '+'); g.fill('#rayNew', '🌱 Bio'); g.click('#rayForm button'); g.wait_for_timeout(600); r = d()['extras'][0]['ray']; self.assertEqual(d()['rayons'], {r: '🌱 Bio'}); self.assertIn('BIO', g.inner_text('#shopList').upper()); self.photo(g, 'rayons')
+        g.fill('#rayNew', 'bio'); g.click('#rayForm button'); g.wait_for_timeout(300); self.assertEqual(len(d()['rayons']), 1)   # pas de doublon
+        for _ in range(3): g.click(f'[data-rup="{r}"]'); g.wait_for_timeout(250)
+        g.wait_for_timeout(400); self.assertEqual(d()['order'].index(r), len(d()['order']) - 4)
+        g.fill('[data-rname=pain]', 'Pain et pâtisserie'); g.keyboard.press('Enter'); g.wait_for_timeout(600); self.assertEqual(d()['rayons']['pain'], 'Pain et pâtisserie'); self.assertEqual(g.locator('[data-rdel=pain]').count(), 0)
+        g.click(f'[data-rdel="{r}"]'); g.wait_for_timeout(300); self.assertIn(r, d()['rayons']); g.click(f'[data-rdel="{r}"]'); g.wait_for_timeout(600); self.assertNotIn(r, d()['rayons']); self.assertIn('DIVERS', g.inner_text('#shopList').upper())
     def test_courses_sans_reseau_et_a_deux(self):
         self.q.pose('courses', {'extras': [{'id': 'a', 'name': 'Lait', 'done': False}, {'id': 'b', 'name': 'Pain', 'done': False}], 'checked': {}}); g, k = self.page(PARENT), self.page(MALO); self.onglet(g, 'courses'); self.onglet(k, 'courses')
         g.context.set_offline(True); g.locator('.shopline', has_text='Lait').click(); g.fill('#extraName', 'Beurre'); g.click('#addExtra button'); g.wait_for_timeout(400); self.assertIn('Sans réseau', g.inner_text('#shopWait')); self.assertFalse(self.liste()['Lait'].get('done'))

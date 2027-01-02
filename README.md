@@ -48,7 +48,7 @@ Un appareil reste connecté 6 mois. Le 🔒 en haut à droite déconnecte.
 
 ## 🛒 Courses
 
-La liste se remplit à la main, plusieurs articles à la fois si tu les sépares par des virgules. Chaque article est rangé dans son rayon ; si tu en changes avec **✏️ Modifier**, le QG s'en souvient. **Ordre des rayons** se règle selon ton magasin. Au magasin, coche ce que tu prends : cela marche sans réseau et part dès son retour.
+La liste se remplit à la main, plusieurs articles à la fois si tu les sépares par des virgules. Chaque article est rangé dans son rayon ; si tu en changes avec **✏️ Modifier**, le QG s'en souvient. Dans **↕️ Rayons**, tu en ajoutes, tu les renommes et tu les ranges selon ton magasin. Au magasin, coche ce que tu prends : cela marche sans réseau et part dès son retour.
 
 ## 🏃 Course à pied
 

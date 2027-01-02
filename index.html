@@ -10,7 +10,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Le QG de la famille</title>
-<link rel="stylesheet" href="app.css?v=1.28.0">
+<link rel="stylesheet" href="app.css?v=1.29.0">
 </head>
 <body class="locked">
 <div class="wrap">
@@ -81,7 +81,9 @@
       <div class="small" id="shopWait" role="status" style="margin-top:8px;font-weight:700"></div>
     </div>
     <div class="card" id="shopList"></div>
-    <div class="card"><details><summary style="font-weight:800;min-height:40px;cursor:pointer">↕️ Ordre des rayons</summary><div class="muted small">Range-les dans l'ordre où tu traverses ton magasin.</div><div id="rayList"></div></details></div>
+    <div class="card"><details id="rayBox"><summary style="font-weight:800;min-height:40px;cursor:pointer">↕️ Rayons : ordre, noms, ajout</summary>
+      <form class="row" id="rayForm" style="gap:8px;margin:6px 0"><input type="text" id="rayNew" maxlength="40" autocomplete="off" aria-label="Nouveau rayon" placeholder="Nouveau rayon : Bio, Bébé…" style="flex:1;min-width:0"><button class="btn" type="submit">Ajouter</button></form>
+      <div class="muted small">Range-les dans l'ordre où tu traverses ton magasin. Touche un nom pour le changer.</div><div id="rayList"></div></details></div>
   </section>
 
   <!-- AGENDA -->
@@ -417,14 +419,14 @@
   <div class="small" id="loginErr" style="color:var(--coral);font-weight:700;margin-top:8px"></div>
 </form></div>
 
-<script src="js/recettes.js?v=1.28.0"></script>
-<script src="js/donnees.js?v=1.28.0"></script>
-<script src="js/ecrans.js?v=1.28.0"></script>
-<script src="js/maison.js?v=1.28.0"></script>
-<script src="js/courses.js?v=1.28.0"></script>
-<script src="js/agenda.js?v=1.28.0"></script>
-<script src="js/reglages.js?v=1.28.0"></script>
-<script src="js/securite.js?v=1.28.0"></script>
-<script src="js/envoi.js?v=1.28.0"></script>
+<script src="js/recettes.js?v=1.29.0"></script>
+<script src="js/donnees.js?v=1.29.0"></script>
+<script src="js/ecrans.js?v=1.29.0"></script>
+<script src="js/maison.js?v=1.29.0"></script>
+<script src="js/courses.js?v=1.29.0"></script>
+<script src="js/agenda.js?v=1.29.0"></script>
+<script src="js/reglages.js?v=1.29.0"></script>
+<script src="js/securite.js?v=1.29.0"></script>
+<script src="js/envoi.js?v=1.29.0"></script>
 </body>
 </html>

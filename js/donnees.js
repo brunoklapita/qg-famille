@@ -1,7 +1,7 @@
 /* ================= ÉTAT ================= */
 const state={
   menu:{weekStart:null,slots:{},custom:{}},
-  courses:{extras:[],memo:{},order:[]},
+  courses:{extras:[],memo:{},order:[],rayons:{}},
   agenda:{events:[]},
   runs:{runs:[]}
 };

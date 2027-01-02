@@ -2,7 +2,9 @@
    Chaque geste est une petite opération gardée sur l'appareil puis rejouée sur la dernière version du serveur.
    On peut donc cocher sans réseau dans le magasin, et à deux en même temps, sans rien perdre. */
 const RAYONS=[["fl","🥕 Fruits & légumes"],["pain","🥖 Boulangerie"],["viande","🥩 Boucherie & charcuterie"],["poisson","🐟 Poissonnerie"],["frais","🧀 Crèmerie & œufs"],["sale","🍝 Épicerie salée"],["sucre","🍪 Épicerie sucrée & petit-déj"],["boisson","🧃 Boissons"],["surgele","🧊 Surgelés"],["hygiene","🧴 Hygiène & beauté"],["entretien","🧽 Entretien"],["animaux","🐾 Animaux"],["divers","📦 Divers"]];
-const RAYNAME=Object.fromEntries(RAYONS);
+const RAYBASE=Object.fromEntries(RAYONS);
+/* Rayons ajoutés ou renommés : courses.rayons = {code: nom} */
+const rayName=r=>{const c=state.courses.rayons||{};return Object.prototype.hasOwnProperty.call(c,r)?c[r]:Object.prototype.hasOwnProperty.call(RAYBASE,r)?RAYBASE[r]:""};
 const MOTS={
 fl:"pomme,pomme de terre,patate,poire,banane,orange,clementine,mandarine,citron,pamplemousse,kiwi,raisin,fraise,framboise,myrtille,cerise,peche,nectarine,abricot,prune,melon,pasteque,ananas,mangue,avocat,tomate,salade,laitue,roquette,mache,endive,carotte,courgette,aubergine,poivron,concombre,radis,betterave,navet,poireau,oignon,echalote,ail,persil,basilic,coriandre,ciboulette,menthe,gingembre,champignon,chou,chou-fleur,brocoli,epinard,haricot vert,petit pois,courge,potiron,potimarron,butternut,patate douce,fenouil,celeri,artichaut,asperge,fruit,legume,chataigne,soupe fraiche",
 pain:"pain,baguette,brioche,croissant,pain au chocolat,chocolatine,pain de mie,pain burger,pain hamburger,wrap,tortilla,galette des rois,viennoiserie",
@@ -25,9 +27,9 @@ const artKey=n=>plain(n).replace(/^\d+([.,]\d+)?\s*(kg|g|l|cl|ml|x|paquets?|boit
 function guessRay(name){const p=plain(name);if(/surgele|congele/.test(p))return"surgele";let best=null;   // le premier mot reconnu décide (« yaourt aux fraises »), le plus long à égalité (« lait de coco »)
   for(const m of MOTLIST){const x=m.re.exec(p);if(!x)continue;const at=x.index+x[1].length;if(!best||at<best.at||(at===best.at&&m.n>best.n))best={at,n:m.n,r:m.r}}
   return best?best.r:"divers"}
-function rayOf(x){return RAYNAME[x.ray]?x.ray:(SH().memo[artKey(x.name)]||{}).r||guessRay(x.name)}
-const SH=()=>{const c=state.courses;if(!Array.isArray(c.extras))c.extras=[];if(!c.memo||Array.isArray(c.memo))c.memo={};if(!Array.isArray(c.order))c.order=[];return c};
-const rayOrder=()=>{const o=SH().order.filter(r=>RAYNAME[r]);RAYONS.forEach(([r],i)=>{if(!o.includes(r))o.splice(Math.min(i,o.length),0,r)});return o};
+function rayOf(x){if(rayName(x.ray))return x.ray;const m=(SH().memo[artKey(x.name)]||{}).r;return rayName(m)?m:guessRay(x.name)}
+const SH=()=>{const c=state.courses;if(!Array.isArray(c.extras))c.extras=[];if(!c.memo||Array.isArray(c.memo))c.memo={};if(!Array.isArray(c.order))c.order=[];if(!c.rayons||Array.isArray(c.rayons))c.rayons={};return c};
+const rayOrder=()=>{const o=[...new Set(SH().order)].filter(r=>rayName(r));RAYONS.forEach(([r],i)=>{if(!o.includes(r))o.splice(Math.min(i,o.length),0,r)});Object.keys(SH().rayons).forEach(r=>{if(!o.includes(r))o.push(r)});return o};
 
 /* — Opérations — */
 function shopApply(c,o){
@@ -37,6 +39,7 @@ function shopApply(c,o){
   else if(o.op==="set"){if(x)Object.assign(x,o.v)}
   else if(o.op==="del")c.extras=c.extras.filter(e=>!o.ids.includes(e.id));
   else if(o.op==="order")c.order=o.order;
+  else if(o.op==="ray"){if(!c.rayons||Array.isArray(c.rayons))c.rayons={};if(o.n)c.rayons[o.r]=o.n;else delete c.rayons[o.r]}
   else if(o.op==="memo"){const m=c.memo[o.k]||{n:o.n,c:0};c.memo[o.k]={n:o.n,r:o.r,c:m.c+(o.plus||0)};
     const k=Object.keys(c.memo);if(k.length>300)k.sort((a,b)=>c.memo[a].c-c.memo[b].c).slice(0,k.length-300).forEach(a=>delete c.memo[a])}}
 let shopQ=[],shopBusy=false,shopEdit=false,shopLock=null,shopMode=false;
@@ -61,9 +64,9 @@ window.addEventListener("online",shopFlush);setInterval(()=>{if(!document.hidden
 /* — Affichage — */
 function renderShop(){const c=SH(),left=c.extras.filter(x=>!x.done),done=c.extras.filter(x=>x.done),total=c.extras.length;
   const by={};left.forEach(x=>{const r=rayOf(x);(by[r]=by[r]||[]).push(x)});
-  const row=x=>shopEdit?`<div class="check"><input type="text" value="${esc(x.name)}" data-sname="${esc(x.id)}" maxlength="80" aria-label="Article" style="flex:1;min-width:0;width:auto;height:auto"><select data-sray="${esc(x.id)}" aria-label="Rayon" style="width:42%">${RAYONS.map(([r,n])=>`<option value="${r}"${rayOf(x)===r?" selected":""}>${esc(n)}</option>`).join("")}</select><button type="button" class="del" data-sdelx="${esc(x.id)}" title="Supprimer">✕</button></div>`
+  const row=x=>shopEdit?`<div class="check"><input type="text" value="${esc(x.name)}" data-sname="${esc(x.id)}" maxlength="80" aria-label="Article" style="flex:1;min-width:0;width:auto;height:auto"><select data-sray="${esc(x.id)}" aria-label="Rayon" style="width:42%">${rayOrder().map(r=>`<option value="${esc(r)}"${rayOf(x)===r?" selected":""}>${esc(rayName(r))}</option>`).join("")}<option value="+">＋ Nouveau rayon…</option></select><button type="button" class="del" data-sdelx="${esc(x.id)}" title="Supprimer">✕</button></div>`
     :`<label class="check shopline${x.done?" done":""}"><input type="checkbox" data-sdone="${esc(x.id)}"${x.done?" checked":""}><span class="lbl">${esc(x.name)}</span></label>`;
-  let h=rayOrder().filter(r=>by[r]).map(r=>`<div class="aisle">${esc(RAYNAME[r])} <span class="muted">(${by[r].length})</span></div>`+by[r].sort((a,b)=>a.name.localeCompare(b.name,"fr")).map(row).join("")).join("");
+  let h=rayOrder().filter(r=>by[r]).map(r=>`<div class="aisle">${esc(rayName(r))} <span class="muted">(${by[r].length})</span></div>`+by[r].sort((a,b)=>a.name.localeCompare(b.name,"fr")).map(row).join("")).join("");
   if(!total)h='<div class="empty">La liste est vide. Ajoute ce qu\'il te faut ci-dessus.</div>';else if(!left.length)h='<div class="empty">✅ Tout est dans le caddie.</div>';
   if(done.length)h+=`<div class="aisle">🛒 Dans le caddie (${done.length})</div>`+done.map(x=>shopEdit?"":row(x)).join("")+`<button type="button" class="btn tiny ghost no-print" id="shopEmpty" style="margin-top:10px">🧹 Courses finies : vider le caddie</button>`;
   const f=document.activeElement;if(!(f&&f.matches&&f.matches("[data-sname]")))$("#shopList").innerHTML=h;   // ne pas couper une saisie en cours
@@ -75,7 +78,7 @@ function renderShop(){const c=SH(),left=c.extras.filter(x=>!x.done),done=c.extra
   const have=new Set(c.extras.filter(x=>!x.done).map(x=>artKey(x.name))),hab=Object.entries(c.memo).filter(([k,m])=>!have.has(k)&&m.c>=2).sort((a,b)=>b[1].c-a[1].c).slice(0,10);
   $("#shopHab").innerHTML=hab.length?'<div class="small muted" style="margin-top:10px;font-weight:800">Souvent achetés</div><div class="chips">'+hab.map(([k,m])=>`<button type="button" class="chip" data-shab="${esc(k)}">＋ ${esc(m.n)}</button>`).join("")+"</div>":"";
   $("#shopNames").innerHTML=Object.values(c.memo).map(m=>`<option value="${esc(m.n)}">`).join("");
-  $("#rayList").innerHTML=rayOrder().map((r,i,a)=>`<div class="check"><span class="lbl">${esc(RAYNAME[r])}</span><span style="margin-left:auto;display:flex;gap:6px"><button type="button" class="btn tiny ghost" data-rup="${r}" aria-label="Monter"${i?"":" disabled"}>▲</button><button type="button" class="btn tiny ghost" data-rdown="${r}" aria-label="Descendre"${i<a.length-1?"":" disabled"}>▼</button></span></div>`).join("")}
+  if(!(f&&f.matches&&f.matches("[data-rname]")))$("#rayList").innerHTML=rayOrder().map((r,i,a)=>`<div class="check"><input type="text" value="${esc(rayName(r))}" data-rname="${esc(r)}" maxlength="40" aria-label="Nom du rayon" style="flex:1;min-width:0;width:auto;height:auto"><button type="button" class="btn tiny ghost" data-rup="${esc(r)}" aria-label="Monter"${i?"":" disabled"}>▲</button><button type="button" class="btn tiny ghost" data-rdown="${esc(r)}" aria-label="Descendre"${i<a.length-1?"":" disabled"}>▼</button>${RAYBASE[r]?"":`<button type="button" class="del" data-rdel="${esc(r)}" title="Supprimer ce rayon">✕</button>`}</div>`).join("")}
 const baseRenderShop=render;render=function(){baseRenderShop();renderShop()};
 
 /* — Gestes — */
@@ -92,6 +95,8 @@ $("#extraName").addEventListener("paste",e=>{const t=e.clipboardData&&e.clipboar
 function shopUndo(msg,items){undoToast(msg,"courses",null);$("#toast button").onclick=()=>{shopDo(...items.map(item=>({op:"add",item})));$("#toast").classList.remove("on","undo")}}
 $("#v-courses").addEventListener("change",e=>{const d=e.target.dataset;
   if(d.sdone)shopDo({op:"set",id:d.sdone,v:{done:e.target.checked}});
+  else if(d.sray&&e.target.value==="+"){shopFor=d.sray;render();$("#rayBox").open=true;$("#rayNew").scrollIntoView({block:"center"});$("#rayNew").focus();toast("Donne un nom au rayon : l'article y sera rangé")}
+  else if(d.rname){const n=e.target.value.trim().slice(0,40);e.target.blur();if(n&&n!==rayName(d.rname))shopDo({op:"ray",r:d.rname,n});else render()}
   else if(d.sray){const x=SH().extras.find(v=>v.id===d.sray);if(x)shopDo({op:"set",id:x.id,v:{ray:e.target.value}},{op:"memo",k:artKey(x.name),n:(SH().memo[artKey(x.name)]||{}).n||x.name,r:e.target.value})}
   else if(d.sname){const v=e.target.value.trim().slice(0,80);e.target.blur();if(v)shopDo({op:"set",id:d.sname,v:{name:v}});else render()}});
 $("#v-courses").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
@@ -99,8 +104,15 @@ $("#v-courses").addEventListener("click",e=>{const b=e.target.closest("button");
   else if(b.id==="shopEmpty"){const l=SH().extras.filter(x=>x.done);shopDo({op:"del",ids:l.map(x=>x.id)});shopUndo("Caddie vidé",l)}
   else if(d.shab)shopAdd(SH().memo[d.shab].n);
   else if(d.rup||d.rdown){const o=rayOrder(),i=o.indexOf(d.rup||d.rdown),j=i+(d.rup?-1:1);[o[i],o[j]]=[o[j],o[i]];shopDo({op:"order",order:o})}
+  else if(d.rdel){const n=rayName(d.rdel);if(SH().extras.some(x=>rayOf(x)===d.rdel)&&b.dataset.ok!=="1"){b.dataset.ok="1";toast("« "+n+" » contient des articles. Appuie encore pour supprimer le rayon : ils seront reclassés");return}
+    shopDo({op:"ray",r:d.rdel,n:""});toast("Rayon supprimé")}
   else if(b.id==="shopEditBtn"){shopEdit=!shopEdit;render()}
   else if(b.id==="shopModeBtn"){shopMode=!shopMode;shopEdit=false;shopAwake();render();window.scrollTo({top:0})}});
+let shopFor=null;   // article en attente du rayon qu'on est en train de créer
+$("#rayForm").onsubmit=e=>{e.preventDefault();const n=$("#rayNew").value.trim().slice(0,40);if(!n)return;
+  const same=rayOrder().find(r=>plain(rayName(r)).replace(/^[^a-z0-9]+/,"")===plain(n).replace(/^[^a-z0-9]+/,"")),r=same||"r_"+uid(),ops=same?[]:[{op:"ray",r,n}],x=shopFor&&SH().extras.find(v=>v.id===shopFor);
+  if(x)ops.push({op:"set",id:x.id,v:{ray:r}},{op:"memo",k:artKey(x.name),n:(SH().memo[artKey(x.name)]||{}).n||x.name,r});
+  shopFor=null;$("#rayNew").value="";$("#rayNew").blur();if(ops.length)shopDo(...ops);toast(x?`« ${x.name} » est rangé dans « ${same?rayName(r):n} »`:same?"Ce rayon existe déjà":"Rayon ajouté en bas de la liste")};
 /* Mode magasin : l'écran reste allumé, quand le téléphone le permet */
 async function shopAwake(){try{if(shopMode&&"wakeLock"in navigator){if(!shopLock||shopLock.released)shopLock=await navigator.wakeLock.request("screen")}else if(shopLock){await shopLock.release();shopLock=null}}catch(e){}}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){shopAwake();shopFlush()}});
