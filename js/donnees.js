@@ -1,6 +1,7 @@
 /* ================= ÉTAT ================= */
 const state={
   menu:{weekStart:null,slots:{},custom:{}},
+  courses:{extras:[],memo:{},order:[]},
   agenda:{events:[]},
   runs:{runs:[]}
 };
@@ -40,7 +41,7 @@ function swapSlot(key){
 function cleanupCustom(){const used=new Set(Object.values(state.menu.slots));Object.keys(state.menu.custom).forEach(k=>{if(!used.has(k))delete state.menu.custom[k]})}
 
 /* ================= SAUVEGARDE (db) ================= */
-const DOCS=["menu","agenda"];
+const DOCS=["menu","courses","agenda"];
 const writing={},pending={};
 function snapData(s){if(!s)return null;if(typeof s.data==="function")return s.data();if(s.exists===false)return null;return s.data!==undefined?s.data:s}
 function menuLabels(){const o={};Object.keys(state.menu.slots||{}).forEach(k=>{const r=recipe(state.menu.slots[k]);if(r)o[k]=((r.e||"")+" "+r.n+(r.m?" · "+r.m+" min":"")).trim()});return o}
@@ -96,13 +97,14 @@ async function boot(){
 }
 function start(role,kid){
   ROLE=role;KID=kid||null;if(!OFFLINE)lsSet("qg:me",{role,kid:KID});document.body.classList.remove("locked");document.body.classList.toggle("kid",role==="enfant");
-  db=apiDb;PUSHDEV=lsGet("qg:pushdev")||"";setTimeout(initPush,1100);
+  db=apiDb;PUSHDEV=lsGet("qg:pushdev")||"";setTimeout(initPush,1100);setTimeout(shopFlush,1500);
   let loaded=0;
   DOCS.forEach(name=>{
     let first=true;
     db.doc("state/"+name).onSnapshot(s=>{
       const d=snapData(s);
       if(d&&typeof d==="object"&&!writing[name])Object.assign(state[name],d);
+      if(name==="courses")shopReplay();
       if(first){first=false;loaded++;if(loaded===DOCS.length){setPill("✅ Synchronisé");if(ROLE==="parent"&&state.menu.weekStart&&JSON.stringify(state.menu.labels||{})!==JSON.stringify(menuLabels()))setTimeout(()=>save("menu"),600);if(ROLE==="parent"&&(!state.menu.weekStart||state.menu.v!==3)){generateWeekSilently();save("menu")}}}
       render();
     },err=>{if(err&&err.message!=="login")setPill("⚠️ Hors ligne","warn")});

@@ -36,17 +36,35 @@ class Ecrans(unittest.TestCase):
         """Un texte contenant du code ne doit jamais s'exécuter, dans aucun onglet."""
         x = '<img src=x onerror=alert(1)>"\'><script>alert(2)</script>'
         self.q.pose('agenda', {'events': [ev('a', x, 0, who=x, whos=[x], place=x, lien='javascript:alert(3)', kind='run'), ev('b', '10 km ' + x, -5)], 'people': [x]})
-        self.q.pose('courses', {'checked': {}, 'extras': [{'id': 'c', 'n': x, 'name': x, 'q': x}]}); self.q.pose('stock', {'items': [{'id': 's', 'name': x, 'qty': x, 'zone': 'congelo'}]}); self.q.pose('anniv', {'items': [{'id': 'n', 'name': x, 'date': '2000-01-01'}]})
+        self.q.pose('courses', {'extras': [{'id': 'c', 'name': x, 'ray': x}, {'id': 'd', 'name': x, 'done': True}], 'memo': {x: {'n': x, 'r': x, 'c': 9}}, 'order': [x]}); self.q.pose('stock', {'items': [{'id': 's', 'name': x, 'qty': x, 'zone': 'congelo'}]}); self.q.pose('anniv', {'items': [{'id': 'n', 'name': x, 'date': '2000-01-01'}]})
         self.q.pose('voeux', {'items': [{'id': 'v', 'pour': x, 'titre': x, 'lien': 'javascript:alert(4)', 'prix': 1}]}); self.q.pose('sorties', {'items': [{'id': 'o', 'title': x, 'name': x, 'lieu': x, 'type': x, 'note': x}]})
-        g = self.page(PARENT); self.assertEqual(g.locator('nav.tabs button').count(), 5); self.photo(g, 'accueil')
-        for o in ('home', 'menus', 'agenda', 'run', 'plus'): self.onglet(g, o); g.wait_for_timeout(150)
+        g = self.page(PARENT); self.assertEqual(g.locator('nav.tabs button').count(), 6); self.photo(g, 'accueil')
+        for o in ('home', 'menus', 'courses', 'agenda', 'run', 'plus'): self.onglet(g, o); g.wait_for_timeout(150)
         for b in g.evaluate("[...new Set([...document.querySelectorAll('[data-go]')].map(b=>b.dataset.go))]"): g.evaluate("v=>go(v)", b); g.wait_for_timeout(100)
         self.assertEqual(g.evaluate("document.querySelectorAll('img[src=x],a[href^=\"javascript\"]').length"), 0)
     def test_historique_et_code(self):
         self.q.pose('agenda', {'events': [ev('a', 'Kiné')]}); g = self.page(PARENT); self.onglet(g, 'agenda'); g.click('[data-delev=a]'); g.wait_for_timeout(600); self.onglet(g, 'plus'); g.click('#hShow'); g.wait_for_selector('[data-hback]'); self.assertIn('Kiné', g.inner_text('#hList')); g.locator('#hList').scroll_into_view_if_needed(); self.photo(g, 'historique')
         g.click('[data-hback]'); g.click('[data-hback]'); g.wait_for_timeout(800); self.assertEqual([e['id'] for e in self.agenda()], ['a']); self.assertEqual(g.evaluate('state.agenda.events.length'), 1)
         g.fill('#pcOld', PARENT); g.fill('#pcNew', 'tres-nouveau'); g.fill('#pcNew2', 'tres-nouveau'); g.click('#pcForm button[type=submit]'); g.wait_for_selector('#pcInfo:has-text("✅")')
+    def liste(self): return {x['name']: x for x in self.q.lis('courses')['data']['extras']}
+    def test_courses(self):
+        g = self.page(PARENT); self.onglet(g, 'courses')
+        cas = {'yaourts aux fraises': 'frais', 'Lait de coco': 'sale', 'lait': 'frais', '2 kg de pommes de terre': 'fl', "jus d'orange": 'boisson', 'haricots verts surgelés': 'surgele', 'Œufs': 'frais', 'sacs poubelle': 'entretien', 'pâtes': 'sale', 'pâte à tartiner': 'sucre', 'steaks hachés': 'viande', 'Papier toilette': 'hygiene', 'truc bizarre': 'divers', 'pain': 'pain', 'filet de saumon': 'poisson', 'vinaigre blanc': 'entretien', 'croquettes chat': 'animaux', 'thé': 'sucre', 'tomates': 'fl', 'sauce tomate': 'sale', 'Eau': 'boisson', 'poireaux': 'fl', '6 œufs': 'frais', 'pommes': 'fl', 'bar': 'poisson'}
+        self.assertEqual({k: g.evaluate('guessRay', k) for k in cas}, cas)
+        g.fill('#extraName', 'Lait, 1,5 L de jus, pommes, truc bizarre'); g.click('#addExtra button'); g.wait_for_timeout(700); self.assertEqual({k: v['ray'] for k, v in self.liste().items()}, {'Lait': 'frais', '1,5 L de jus': 'boisson', 'pommes': 'fl', 'truc bizarre': 'divers'})
+        g.fill('#extraName', '2 kg de pommes'); g.click('#addExtra button'); g.wait_for_timeout(600); self.assertEqual(len(self.liste()), 4); self.assertIn('2 kg de pommes', self.liste())
+        g.click('#shopEditBtn'); i = self.liste()['truc bizarre']['id']; g.select_option(f'[data-sray="{i}"]', 'hygiene'); g.wait_for_timeout(500); g.click(f'[data-sdelx="{i}"]'); g.wait_for_timeout(500); g.click('#shopEditBtn'); g.fill('#extraName', 'Truc bizarre'); g.click('#addExtra button'); g.wait_for_timeout(600); self.assertEqual(self.liste()['Truc bizarre']['ray'], 'hygiene')
+        g.locator('#v-courses details summary').click(); g.click('[data-rdown=fl]'); g.wait_for_timeout(600); self.assertEqual(self.q.lis('courses')['data']['order'][:2], ['pain', 'fl']); g.locator('#v-courses details summary').click()
+        g.fill('#extraName', 'pain, tomates, steaks hachés, lessive, pizza, café'); g.click('#addExtra button'); g.wait_for_timeout(600); self.photo(g, 'courses-maison')
+        g.click('#shopModeBtn'); self.assertFalse(g.is_visible('#extraName')); g.locator('.shopline', has_text='Lait').click(); g.locator('.shopline', has_text='tomates').click(); g.wait_for_timeout(700); self.assertTrue(self.liste()['Lait']['done']); g.wait_for_timeout(2500); self.photo(g, 'courses-magasin')
+        n = len(self.liste()); g.click('#shopEmpty'); g.wait_for_timeout(600); self.assertEqual(len(self.liste()), n - 2); g.click('#toast button'); g.wait_for_timeout(600); self.assertEqual(len(self.liste()), n)
+    def test_courses_sans_reseau_et_a_deux(self):
+        self.q.pose('courses', {'extras': [{'id': 'a', 'name': 'Lait', 'done': False}, {'id': 'b', 'name': 'Pain', 'done': False}], 'checked': {}}); g, k = self.page(PARENT), self.page(MALO); self.onglet(g, 'courses'); self.onglet(k, 'courses')
+        g.context.set_offline(True); g.locator('.shopline', has_text='Lait').click(); g.fill('#extraName', 'Beurre'); g.click('#addExtra button'); g.wait_for_timeout(400); self.assertIn('Sans réseau', g.inner_text('#shopWait')); self.assertFalse(self.liste()['Lait'].get('done'))
+        k.locator('.shopline', has_text='Pain').click(); k.fill('#extraName', 'Céréales'); k.click('#addExtra button'); k.wait_for_timeout(600)
+        g.context.set_offline(False); g.wait_for_timeout(2500); l = self.liste(); self.assertEqual({n: bool(x.get('done')) for n, x in l.items()}, {'Lait': True, 'Pain': True, 'Beurre': False, 'Céréales': False}); self.assertEqual(g.inner_text('#shopWait'), ''); self.assertEqual(g.inner_text('#shopCount'), '2 / 4')
     def test_hors_ligne(self):
         self.q.pose('agenda', {'events': [ev('a', 'Kiné')]}); g = self.page(PARENT, 'allow'); g.evaluate('navigator.serviceWorker.ready.then(()=>1)'); g.reload(); g.wait_for_timeout(1500); g.context.set_offline(True); self.q.php.terminate(); self.q.php.wait(); g.reload(); g.wait_for_timeout(1500); self.onglet(g, 'agenda'); self.assertIn('Kiné', g.inner_text('#v-agenda')); self.assertIn('Hors ligne', g.inner_text('#syncPill'))
+        self.onglet(g, 'courses'); g.fill('#extraName', 'Sel'); g.click('#addExtra button'); g.wait_for_timeout(300); g.reload(); g.wait_for_timeout(1500); self.assertIn('Sel', g.inner_text('#shopList'))   # gardé même si l'appli se ferme
 
 if __name__ == '__main__': unittest.main(verbosity=1)

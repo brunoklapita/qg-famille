@@ -10,7 +10,7 @@ $("#outAll").onclick=async()=>{const b=$("#outAll");if(!sure(b,"Sûr ? Tout le m
   const {status}=await api("api.php?action=logoutall",{method:"POST",body:"{}"}).catch(()=>({status:0}));
   $("#pcInfo").textContent=status===200?"✅ Tous les autres appareils sont déconnectés.":"⚠️ La déconnexion a échoué."};
 
-const HDOCS=[["agenda","📅 Agenda"],["menu","🍝 Menus"],["stock","🧊 Congélo et placards"],["maison","🏠 Maison"],["sorties","🗺️ Sorties"],["anniv","🎂 Anniversaires"],["voeux","🎅 Envies des enfants"],["noel","🎁 Coin Noël"]];
+const HDOCS=[["agenda","📅 Agenda"],["menu","🍝 Menus"],["courses","🛒 Courses"],["stock","🧊 Congélo et placards"],["maison","🏠 Maison"],["sorties","🗺️ Sorties"],["anniv","🎂 Anniversaires"],["voeux","🎅 Envies des enfants"],["noel","🎁 Coin Noël"]];
 $("#hDoc").innerHTML=HDOCS.map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join("");
 async function loadHistory(){const {status,j}=await api("api.php?action=history&name="+$("#hDoc").value).catch(()=>({status:0}));
   $("#hList").innerHTML=status!==200?'<div class="empty">Historique indisponible.</div>':j.list.length?j.list.map(v=>`<div class="ev"><div class="what"><div style="font-weight:800">${esc(new Date(v.at*1000).toLocaleString("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))}</div><div class="who">${v.count} élément${v.count>1?"s":""}${v.more.length?" · en plus : "+esc(v.more.join(", ")):""}</div></div><button type="button" class="btn tiny ghost" data-hback="${esc(v.id)}">Revenir ici</button></div>`).join(""):'<div class="empty">Pas encore de version précédente : elles se créent au fil des modifications.</div>'}
