@@ -54,6 +54,10 @@ La liste se remplit à la main, plusieurs articles à la fois si tu les sépares
 
 Dans l'agenda, choisis **🏃 Course à pied** au lieu de **📅 Rendez-vous** : la course apparaît aussi dans l'onglet **Running**, avec distance, dénivelé et lieu. C'est le même événement : le modifier ou le supprimer d'un côté le change de l'autre. Une fois la course passée, note le chrono et la place avec ✏️ : l'allure et les records sur route se calculent tout seuls. **📥 Importer une liste de courses** (parents) en ajoute plusieurs d'un coup, sans doublon.
 
+## 🎄 Noël
+
+Le coin Noël, la liste au Père Noël et le compte à rebours s'affichent du 1er novembre au 31 décembre, puis se cachent tout seuls. Les données sont gardées.
+
 ## 📱 Sur les téléphones
 
 Safari ou Chrome : **Partager** ou **⋮**, puis **Sur l'écran d'accueil**. Hors connexion, le QG reste lisible mais pas modifiable, sauf la liste de courses. Les appareils se synchronisent toutes les 15 secondes.

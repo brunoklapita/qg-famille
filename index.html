@@ -10,7 +10,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Le QG de la famille</title>
-<link rel="stylesheet" href="app.css?v=1.30.0">
+<link rel="stylesheet" href="app.css?v=1.31.0">
 </head>
 <body class="locked">
 <div class="wrap">
@@ -144,11 +144,11 @@
   <section class="view" id="v-plus">
     <div class="card"><h2>✨ Le reste du QG</h2><div class="muted small">Tout ce qui fait tourner la maison, à part les assiettes.</div></div>
     <div class="tiles">
-      <button class="tile" data-go="noel"><span class="ic">🎄</span><b>Le coin Noël</b><span id="tileNoel" class="muted small"></span></button>
+      <button class="tile noel-only" data-go="noel"><span class="ic">🎄</span><b>Le coin Noël</b><span id="tileNoel" class="muted small"></span></button>
       <button class="tile" data-go="stock"><span class="ic">🧊</span><b>Congélo &amp; placards</b><span id="tileStock" class="muted small"></span></button>
       <button class="tile" data-go="maison"><span class="ic">🏠</span><b>Carnet de la maison</b><span id="tileMaison" class="muted small"></span></button>
       <button class="tile" data-go="sorties"><span class="ic">🗺️</span><b>Sorties en famille</b><span id="tileSorties" class="muted small"></span></button>
-      <button class="tile" data-go="voeux"><span class="ic">🎅</span><b>Liste au Père Noël</b><span id="tileVoeux" class="muted small"></span></button>
+      <button class="tile noel-only" data-go="voeux"><span class="ic">🎅</span><b>Liste au Père Noël</b><span id="tileVoeux" class="muted small"></span></button>
       <button class="tile" data-go="anniv"><span class="ic">🎂</span><b>Anniversaires</b><span id="tileAnniv" class="muted small"></span></button>
     </div>
     <div class="card parent-only" style="margin-top:14px">
@@ -189,8 +189,8 @@
           <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="veille"> <span>🌙 La veille à 18 h, pour les RDV sans heure</span></label>
           <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="anniv"> <span>🎂 Anniversaires (7 jours avant, puis le jour J)</span></label>
           <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="courses"> <span>🛒 Courses ajoutées par les autres</span></label>
-          <label class="parent-only" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="noel"> <span>🎅 Un enfant modifie sa liste au Père Noël</span></label>
-          <label class="parent-only" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="discret"> <span>🤫 Texte discret pour Noël (sans nom ni cadeau)</span></label>
+          <label class="parent-only noel-only" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="noel"> <span>🎅 Un enfant modifie sa liste au Père Noël</span></label>
+          <label class="parent-only noel-only" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="discret"> <span>🤫 Texte discret pour Noël (sans nom ni cadeau)</span></label>
           <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-pp="maison"> <span>🏠 Entretien de la maison à faire</span></label>
         </div>
       </div>
@@ -419,14 +419,14 @@
   <div class="small" id="loginErr" style="color:var(--coral);font-weight:700;margin-top:8px"></div>
 </form></div>
 
-<script src="js/recettes.js?v=1.30.0"></script>
-<script src="js/donnees.js?v=1.30.0"></script>
-<script src="js/ecrans.js?v=1.30.0"></script>
-<script src="js/maison.js?v=1.30.0"></script>
-<script src="js/courses.js?v=1.30.0"></script>
-<script src="js/agenda.js?v=1.30.0"></script>
-<script src="js/reglages.js?v=1.30.0"></script>
-<script src="js/securite.js?v=1.30.0"></script>
-<script src="js/envoi.js?v=1.30.0"></script>
+<script src="js/recettes.js?v=1.31.0"></script>
+<script src="js/donnees.js?v=1.31.0"></script>
+<script src="js/ecrans.js?v=1.31.0"></script>
+<script src="js/maison.js?v=1.31.0"></script>
+<script src="js/courses.js?v=1.31.0"></script>
+<script src="js/agenda.js?v=1.31.0"></script>
+<script src="js/reglages.js?v=1.31.0"></script>
+<script src="js/securite.js?v=1.31.0"></script>
+<script src="js/envoi.js?v=1.31.0"></script>
 </body>
 </html>

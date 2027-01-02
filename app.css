@@ -166,3 +166,4 @@ textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;background
 .shopline.done{opacity:.7}
 #shopAddBox[hidden],#shopEditBtn[hidden]{display:none}
 @media (max-width:420px){nav.tabs button{min-width:0;padding:6px 4px;flex:1}}
+body:not(.noel) .noel-only{display:none!important}

@@ -64,6 +64,14 @@ class Ecrans(unittest.TestCase):
         g = self.page(PARENT); self.onglet(g, 'courses'); r = lambda: {x['name']: x['ray'] for x in self.q.lis('courses')['data']['extras']}   # anciens rayons repris, choix particuliers gardés
         self.assertEqual(r(), {'Pizza': 'traiteur', 'Jambon': 'charc', 'Emmental': 'fromage', 'Poulet': 'surgele'}); self.assertEqual(self.q.lis('courses')['data']['memo']['jambon']['r'], 'charc'); self.assertEqual(g.evaluate('rayOrder().slice(0,2)'), ['pain', 'fl']); self.assertEqual(g.evaluate('rayOrder().length'), 21)
         g.wait_for_timeout(600); self.photo(g, 'frais'); g.click('[data-sfroid=a]'); g.wait_for_timeout(600); self.assertEqual(r()['Pizza'], 'surgele'); self.assertFalse(self.q.lis('courses')['data']['extras'][0]['done']); g.click('[data-sfroid=a]'); g.wait_for_timeout(600); self.assertEqual(r()['Pizza'], 'traiteur'); self.assertEqual(g.locator('[data-sfroid=b]').count(), 0)
+    def test_noel_en_saison(self):
+        for code, tuile in ((PARENT, 'noel'), (MALO, 'voeux')):
+            g = self.page(code); voit = lambda: (g.is_visible(f'#v-plus [data-go={tuile}]'), g.locator('.noel-only:visible').count() > 0)
+            for jour, attendu in (('2027-01-02', False), ('2027-10-31', False), ('2027-11-01', True), ('2027-12-31', True), ('2028-01-01', False)):
+                g.clock.set_fixed_time(dt.datetime.fromisoformat(jour + 'T12:00:00')); g.evaluate('render()')
+                for o in ('home', 'plus'): self.onglet(g, o); self.assertEqual(g.locator('.noel-only:visible').count() > 0, attendu, (code, jour, o))
+                self.assertEqual(voit()[0], attendu)
+            g.context.close()
     def test_rayons(self):
         self.q.pose('courses', {'extras': [{'id': 'a', 'name': 'Graines de chia', 'done': False}]}); g = self.page(PARENT); self.onglet(g, 'courses'); d = lambda: self.q.lis('courses')['data']
         g.click('#shopEditBtn'); g.select_option('[data-sray=a]', '+'); g.fill('#rayNew', '🌱 Bio'); g.click('#rayForm button'); g.wait_for_timeout(600); r = d()['extras'][0]['ray']; self.assertEqual(d()['rayons'], {r: '🌱 Bio'}); self.assertIn('BIO', g.inner_text('#shopList').upper()); self.photo(g, 'rayons')

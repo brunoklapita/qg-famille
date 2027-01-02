@@ -77,11 +77,13 @@ function renderSorties(){
 }
 function renderHomeExtra(n,m){
   const tl=m.ts.find(x=>x.d===null||x.d<=30);
-  $("#homeExtra").innerHTML=`<div class="card parent-only"><h2>🎄 Noël</h2><div class="big">J-${n.d}</div><div class="muted small">${n.total?`${n.left} cadeau${n.left>1?"x":""} pas encore emballé${n.left>1?"s":""}`:"aucun cadeau noté"}</div><div class="row" style="margin-top:10px"><button class="btn tiny ghost" data-go="noel">Ouvrir</button></div></div>
-  <div class="card kid-only"><h2>🎅 Père Noël</h2><div class="big">J-${n.d}</div><div class="muted small">${(state.voeux.items||[]).length} envie${(state.voeux.items||[]).length>1?"s":""} sur la liste</div><div class="row" style="margin-top:10px"><button class="btn tiny ghost" data-go="voeux">Ma liste</button></div></div>
+  $("#homeExtra").innerHTML=`<div class="card parent-only noel-only"><h2>🎄 Noël</h2><div class="big">J-${n.d}</div><div class="muted small">${n.total?`${n.left} cadeau${n.left>1?"x":""} pas encore emballé${n.left>1?"s":""}`:"aucun cadeau noté"}</div><div class="row" style="margin-top:10px"><button class="btn tiny ghost" data-go="noel">Ouvrir</button></div></div>
+  <div class="card kid-only noel-only"><h2>🎅 Père Noël</h2><div class="big">J-${n.d}</div><div class="muted small">${(state.voeux.items||[]).length} envie${(state.voeux.items||[]).length>1?"s":""} sur la liste</div><div class="row" style="margin-top:10px"><button class="btn tiny ghost" data-go="voeux">Ma liste</button></div></div>
   <div class="card"><h2>🏠 Maison</h2>${tl?`<div style="font-weight:800">${esc(tl.t.name)}</div><div class="muted small">${tl.d===null?"à planifier":tl.d<0?"en retard !":"dans "+tl.d+" j"}</div>`:`<div class="big">👌</div><div class="muted small">${m.ts.length?"rien d'urgent":"aucun entretien noté"}</div>`}<div class="row" style="margin-top:10px"><button class="btn tiny ghost" data-go="maison">Ouvrir</button></div></div>`;
 }
-function renderExtra(){const n=renderNoel();renderStock();const m=renderMaison();renderSorties();renderVoeux();renderHomeExtra(n,m)}
+/* Noël n'apparaît que du 1er novembre au 31 décembre. Les listes restent enregistrées toute l'année. */
+const noelSaison=()=>new Date().getMonth()>=10;
+function renderExtra(){document.body.classList.toggle("noel",noelSaison());const n=renderNoel();renderStock();const m=renderMaison();renderSorties();renderVoeux();renderHomeExtra(n,m)}
 const baseRender=render;render=function(){baseRender();renderExtra()};
 go=function(tab){const navTab=SUBVIEWS.includes(tab)?"plus":tab;
   document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===navTab));
